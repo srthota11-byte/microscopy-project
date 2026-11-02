@@ -12,9 +12,15 @@ The intended output is a reproducible portfolio study that a beginning Python us
 
 ## Feasibility findings
 
-The development machine is an Apple M4 MacBook Air with 16 GB memory and an 8-core integrated GPU. It runs arm64 macOS and has `uv` available. The installed system Python is 3.14, which is newer than the supported range of some scientific packages, so the project will use an isolated Python 3.11 environment. The first verified run will be CPU-only. Optional acceleration may be evaluated later without making it a requirement.
+The primary development and benchmark machine is an AMD Ryzen 5 7600X PC with approximately 32 GB of installed system memory and an NVIDIA GeForce RTX 3060 with 12 GB of VRAM. It runs Windows 11 Home build 26200 and WSL 3.0.3 with Ubuntu 26.04.1 LTS under WSL2. The Windows NVIDIA driver reports KMD 616.92 and CUDA UMD 13.4, and `nvidia-smi` sees the RTX 3060 from inside Ubuntu. WSL currently exposes approximately 15 GiB of RAM, 4 GiB of swap, and sufficient free Linux and Windows-backed disk space for the planned work.
 
-The workspace was empty and was not a Git repository when inspected. The project will initialize Git and keep downloaded data, model caches, and generated results out of version control.
+The repository is at `C:\Users\srtho\Documents\Microscopy Project` on Windows and `/mnt/c/Users/srtho/Documents/Microscopy Project` inside WSL. Git and the project path are accessible from Ubuntu. The fresh Ubuntu installation provides system Python 3.14.4; Python 3.11 and `uv` are not yet installed. The project must use an isolated Python 3.11 environment and must not use the system Python 3.14 environment. Environment creation and package installation remain unverified setup work rather than completed feasibility findings.
+
+The RTX 3060 PC running WSL2/Ubuntu is the primary environment for development and final benchmarking. The Apple M4 MacBook Air with 16 GB memory is an optional CPU portability and smoke-test environment, not a source of results to be merged into the primary benchmark. Final reported benchmark outputs must come from one fixed, recorded environment. Results measured on different machines, operating systems, processor types, or accelerator configurations must remain separate and must never be silently combined.
+
+Host and WSL `nvidia-smi` output establishes hardware and driver visibility but does not prove that the project environment can use the GPU. GPU execution is verified only when the installed TensorFlow build in the isolated project environment returns at least one device from `tf.config.list_physical_devices('GPU')`. The exact proof command and its output must be saved with the environment provenance. If GPU setup fails, CPU execution remains supported and scientifically valid, but the fallback and its reason must be explicit in the configuration, result metadata, and report. CPU and GPU implementations can produce slight numerical differences, especially for predictions near normalization, probability, or NMS thresholds, so the frozen benchmark must use one execution mode throughout.
+
+Downloaded data, model caches, isolated environments, and generated results will remain out of version control.
 
 ## Dataset choice and provenance
 
@@ -208,7 +214,7 @@ The vertical slice will export one overlay, predicted label masks, and a measure
 - a one-page research summary based only on measured outputs; and
 - a contribution log distinguishing public data, pretrained tools, AI-assisted implementation, and human review.
 
-Generated results will record package versions, platform, model identifier, configuration hash, input manifest hash, and command used.
+Generated results will record the operating system and version, WSL and Linux kernel versions where applicable, CPU and GPU models, NVIDIA driver and reported CUDA versions, Python, TensorFlow, StarDist, and all other package versions, model identifier, execution mode, configuration hash, input manifest hash, and command used. GPU-tagged results must also include the saved TensorFlow device-discovery output. The final report will use results from one fixed environment and will label portability or smoke-test outputs from any other environment separately.
 
 ## Verification strategy
 
@@ -224,7 +230,7 @@ Unit tests will use hand-checkable label arrays for:
 - deterministic color-mask decoding; and
 - byte-reproducible split manifests.
 
-Integration tests will prepare a small real-data subset, run both methods, reload exported masks and tables, and confirm that exported counts and metrics equal direct calculations. A CPU smoke command must pass before the wider benchmark. The Streamlit display/export path will reuse the same analysis functions so displayed and downloadable measurements cannot diverge through separate implementations.
+Integration tests will prepare a small real-data subset, run both methods, reload exported masks and tables, and confirm that exported counts and metrics equal direct calculations. A CPU smoke command must pass before the wider benchmark. Before any benchmark is labeled GPU-accelerated, the project environment must run `python -c "import tensorflow as tf; print(tf.config.list_physical_devices('GPU'))"` and record a nonempty GPU list together with the command output. The Streamlit display/export path will reuse the same analysis functions so displayed and downloadable measurements cannot diverge through separate implementations.
 
 Verification will distinguish passed, failed, and unverified work. A final report will not claim completion while downloads, model execution, held-out evaluation, export consistency, or requested human overlay review remain unresolved.
 
