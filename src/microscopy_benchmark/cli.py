@@ -11,6 +11,7 @@ from typing import Annotated
 import typer
 
 from microscopy_benchmark.analysis import (
+    build_review_packet,
     freeze_configuration,
     run_frozen_evaluation,
     run_validation_search,
@@ -24,6 +25,17 @@ app = typer.Typer(
     help="2D fluorescence nuclei segmentation benchmark.",
     no_args_is_help=True,
 )
+
+
+@app.command("build-review-packet")
+def build_review_packet_command(
+    run_directory: Annotated[Path, typer.Option("--run-directory")],
+    manifest: Annotated[Path, typer.Option("--manifest")],
+    output: Annotated[Path, typer.Option("--output")],
+    method: Annotated[str, typer.Option("--method")] = "stardist",
+) -> None:
+    """Export fixed review overlays and an unanswered human-review CSV."""
+    typer.echo(build_review_packet(run_directory, manifest, output, method=method))
 
 
 @app.command("audit-overlap")

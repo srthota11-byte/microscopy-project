@@ -97,6 +97,14 @@ def test_frozen_exports_match_direct_calculation_and_refuse_overwrite(tmp_path, 
     assert provenance["command"]
     assert provenance["frozen_config_hash"]
     assert provenance["input_manifest_hash"] == manifest_hash
+    packet = analysis.build_review_packet(
+        destination, manifest, tmp_path / "review", method="baseline"
+    )
+    assert (packet / "one.png").is_file()
+    review = pd.read_csv(packet / "human-review.csv")
+    assert review.iloc[0]["status"] == "unverified"
+    selection = json.loads((packet / "selection.json").read_text())
+    assert selection["qualitative_status"] == "incomplete"
     with pytest.raises(FileExistsError):
         analysis.run_frozen_evaluation(
             frozen, manifest, inclusion, tmp_path / "results", execution_mode="cpu"
