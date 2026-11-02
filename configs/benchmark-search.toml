@@ -1,0 +1,5 @@
+[search]
+baseline_grid = "configs/baseline-grid.toml"
+stardist_grid = "configs/stardist-grid.toml"
+execution_mode = "cpu"
+split = "validation"

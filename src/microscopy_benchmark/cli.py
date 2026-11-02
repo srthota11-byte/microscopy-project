@@ -2,11 +2,16 @@
 
 from __future__ import annotations
 
+import json
+import tomllib
+from itertools import product
 from pathlib import Path
 from typing import Annotated
 
 import typer
 
+from microscopy_benchmark.analysis import freeze_configuration, run_validation_search
+from microscopy_benchmark.config import BaselineConfig, StarDistConfig
 from microscopy_benchmark.data import prepare_bbbc039
 from microscopy_benchmark.overlap import audit_overlap
 from microscopy_benchmark.provenance import capture_environment, write_json_atomic
@@ -35,6 +40,66 @@ def audit_overlap_command(
 @app.callback()
 def main() -> None:
     """Run reproducible nuclei-segmentation workflows."""
+
+
+def _search_candidates(config: Path) -> tuple[dict, str]:
+    settings = tomllib.loads(config.read_text("utf-8"))["search"]
+    baseline = tomllib.loads(Path(settings["baseline_grid"]).read_text("utf-8"))["baseline_grid"]
+    stardist = tomllib.loads(Path(settings["stardist_grid"]).read_text("utf-8"))["stardist_grid"]
+    candidates = {
+        "baseline": [BaselineConfig(
+            threshold_method=method, min_object_size=size, marker_min_distance=distance,
+            intensity_percentiles=baseline["intensity_percentiles"],
+            local_block_size=baseline["local_block_size"], local_offset=baseline["local_offset"],
+        ) for method, size, distance in product(
+            baseline["threshold_methods"], baseline["min_object_sizes"],
+            baseline["marker_min_distances"],
+        )],
+        "stardist": [StarDistConfig(
+            percentile_low=pair[0], percentile_high=pair[1],
+            probability_threshold=probability, nms_threshold=stardist["nms_threshold"],
+        ) for pair, probability in product(
+            stardist["percentile_pairs"], stardist["probability_thresholds"],
+        )],
+    }
+    return candidates, settings["execution_mode"]
+
+
+@app.command("search-validation")
+def search_validation_command(
+    manifest: Annotated[Path, typer.Option("--manifest")],
+    output: Annotated[Path, typer.Option("--output")],
+    config: Annotated[Path, typer.Option("--config")] = Path("configs/benchmark-search.toml"),
+) -> None:
+    """Run the predeclared validation grid and preserve every score."""
+    candidates, mode = _search_candidates(config)
+    typer.echo(run_validation_search(manifest, candidates, output, execution_mode=mode))
+
+
+@app.command("smoke")
+def smoke_command(
+    manifest: Annotated[Path, typer.Option("--manifest")],
+    output: Annotated[Path, typer.Option("--output")],
+    config: Annotated[Path, typer.Option("--config")] = Path("configs/benchmark-search.toml"),
+) -> None:
+    """Run one training image through both adapters."""
+    candidates, mode = _search_candidates(config)
+    candidates = {method: values[:1] for method, values in candidates.items()}
+    typer.echo(run_validation_search(
+        manifest, candidates, output, execution_mode=mode, split="train"
+    ))
+
+
+@app.command("freeze-config")
+def freeze_config_command(
+    search: Annotated[Path, typer.Option("--search")],
+    output: Annotated[Path, typer.Option("--output")],
+) -> None:
+    """Create an immutable snapshot of validation selections and provenance."""
+    payload = json.loads(search.read_text("utf-8"))
+    if not payload.get("selections"):
+        raise typer.BadParameter("search must contain completed validation selections")
+    typer.echo(freeze_configuration(payload, output))
 
 
 @app.command("prepare-bbbc039")
