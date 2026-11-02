@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import importlib.metadata
 import json
 import os
@@ -18,6 +19,15 @@ from typing import Literal
 import tensorflow as tf
 
 from microscopy_benchmark.pretrained import verify_tensorflow_device
+
+
+def environment_identity(environment: Mapping[str, object]) -> str:
+    """Hash stable machine/package identity, excluding capture time and command."""
+    stable = {key: value for key, value in environment.items()
+              if key not in {"captured_at_utc", "command"}}
+    return hashlib.sha256(json.dumps(
+        stable, sort_keys=True, separators=(",", ":"), allow_nan=False
+    ).encode("utf-8")).hexdigest()
 
 
 def capture_environment(execution_mode: Literal["cpu", "gpu"]) -> dict[str, object]:

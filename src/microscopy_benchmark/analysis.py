@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 import tomllib
 from collections.abc import Mapping
 from pathlib import Path
@@ -17,7 +18,156 @@ from microscopy_benchmark.config import BaselineConfig, StarDistConfig, canonica
 from microscopy_benchmark.io import decode_bbbc039_mask, load_image
 from microscopy_benchmark.metrics import aggregate_metrics, evaluate_image
 from microscopy_benchmark.pretrained import load_stardist_model, segment_stardist
-from microscopy_benchmark.provenance import capture_environment, write_json_atomic
+from microscopy_benchmark.provenance import (
+    capture_environment,
+    environment_identity,
+    write_json_atomic,
+)
+
+
+def bootstrap_macro_ci(rows, metric: str, *, resamples: int = 2000, seed: int = 39) -> dict:
+    """Percentile-bootstrap an image-level mean; omit undefined image values."""
+    if resamples < 1:
+        raise ValueError("resamples must be positive")
+    values = np.asarray([row[metric] for row in rows if row[metric] is not None], dtype=float)
+    if not np.isfinite(values).all():
+        raise ValueError("bootstrap values must be finite")
+    if values.size == 0:
+        return {"mean": None, "lower": None, "upper": None, "contributing_images": 0,
+                "resamples": resamples, "seed": seed}
+    samples = np.random.default_rng(seed).choice(values, size=(resamples, len(values))).mean(axis=1)
+    return {"mean": float(values.mean()), "lower": float(np.percentile(samples, 2.5)),
+            "upper": float(np.percentile(samples, 97.5)), "contributing_images": len(values),
+            "resamples": resamples, "seed": seed}
+
+
+def summarize_cohorts(rows) -> dict:
+    """Summarize one method and one fixed environment across the three test cohorts."""
+    for key in ("environment_hash", "execution_mode"):
+        if len({row[key] for row in rows}) > 1:
+            raise ValueError("mixed provenance cannot enter one aggregate")
+    result = {}
+    for name, flag in (
+        ("non_overlap_official_test", "primary_non_overlap"),
+        ("complete_official_test", "complete_test"),
+        ("confirmed_overlap_subset", "overlap_subset"),
+    ):
+        subset = [row for row in rows if row[flag]]
+        summary = aggregate_metrics(subset) if subset else {"image_count": 0}
+        summary["definitions"] = {
+            "matching": "one-to-one instance matching at IoU >= 0.50",
+            "macro": "unweighted mean across contributing images",
+            "micro": "pooled TP, FP and FN across images",
+            "confidence_intervals": "95% percentile bootstrap of images; 2000 resamples; seed 39",
+        }
+        summary["interpretation"] = (
+            "small-cohort descriptive" if name == "non_overlap_official_test" and len(subset) < 10
+            else "descriptive benchmark"
+        )
+        summary["confidence_intervals"] = {
+            metric: bootstrap_macro_ci(subset, metric)
+            for metric in ("f1", "absolute_count_error", "mean_matched_iou")
+        }
+        result[name] = summary
+    return result
+
+
+def run_frozen_evaluation(
+    frozen_path: Path, manifest_path: Path, inclusion_path: Path, output_root: Path,
+    *, execution_mode: str = "cpu", image_root: Path | None = None,
+) -> Path:
+    """Evaluate frozen choices on official test images in a new immutable run folder."""
+    frozen_path, manifest_path, inclusion_path = map(Path, (
+        frozen_path, manifest_path, inclusion_path
+    ))
+    manifest_hash = hashlib.sha256(manifest_path.read_bytes()).hexdigest()
+    frozen = validate_frozen_configuration(frozen_path, manifest_hash, execution_mode)
+    environment = capture_environment(execution_mode)
+    environment_hash = environment_identity(environment)
+    if environment_hash != environment_identity(frozen["environment"]):
+        raise ValueError("current environment differs from frozen environment provenance")
+    inclusion = json.loads(inclusion_path.read_text("utf-8"))
+    if inclusion["manifest_sha256"] != manifest_hash:
+        raise ValueError("inclusion manifest provenance differs from input manifest")
+    manifest = json.loads(manifest_path.read_text("utf-8"))
+    membership = {row["image_id"]: row for row in inclusion["images"]}
+    test_rows = sorted(
+        [row for row in manifest["images"] if row["official_split"] == "test"],
+        key=lambda row: row["image_id"],
+    )
+    if not test_rows:
+        raise ValueError("no official test images")
+    if len({row["image_id"] for row in test_rows}) != len(test_rows):
+        raise ValueError("duplicate test image IDs")
+    root = Path(image_root or manifest.get(
+        "image_root", manifest_path.parents[2] / "prepared" / "BBBC039"
+    )).resolve()
+    provenance = {
+        "frozen_config_hash": hashlib.sha256(frozen_path.read_bytes()).hexdigest(),
+        "input_manifest_hash": manifest_hash,
+        "inclusion_manifest_hash": hashlib.sha256(inclusion_path.read_bytes()).hexdigest(),
+        "environment_hash": environment_hash, "execution_mode": execution_mode,
+    }
+    run_id = hashlib.sha256(json.dumps(provenance, sort_keys=True).encode()).hexdigest()
+    destination = Path(output_root) / "frozen" / run_id
+    selections = frozen["selections"]
+    if not selections or set(selections) - {"baseline", "stardist"}:
+        raise ValueError("frozen selections must contain supported methods")
+    configurations = {}
+    for method, selection in selections.items():
+        model_type = BaselineConfig if method == "baseline" else StarDistConfig
+        config = model_type.model_validate(selection["selected"]["config"])
+        if canonical_config_hash(config) != selection["selected"]["config_hash"]:
+            raise ValueError("frozen configuration hash mismatch")
+        configurations[method] = config
+    destination.mkdir(parents=True, exist_ok=False)
+    provenance.update({"command": list(sys.argv), "environment": environment})
+    write_json_atomic(destination / "provenance.json", provenance)
+    model = load_stardist_model() if "stardist" in selections else None
+    exported = []
+    summaries = {}
+    for method, config in configurations.items():
+        directory = destination / method
+        directory.mkdir()
+        metrics = []
+        for row in test_rows:
+            identifier = row["image_id"]
+            if Path(identifier).name != identifier or identifier in {".", ".."}:
+                raise ValueError("unsafe image ID")
+            member = membership[identifier]
+            if member["official_split"] != "test" or not member["complete_test"]:
+                raise ValueError("inclusion manifest does not match official test split")
+            confirmed = member["overlap_status"] == "confirmed"
+            if member["primary_non_overlap"] != (not confirmed) or (
+                member["overlap_subset"] != confirmed
+            ):
+                raise ValueError("inconsistent cohort membership")
+            paths = [(root / row[key]).resolve() for key in ("image_path", "mask_path")]
+            if any(not path.is_relative_to(root) for path in paths):
+                raise ValueError("image or mask escapes prepared root")
+            for key, path in zip(("image_sha256", "mask_sha256"), paths, strict=True):
+                if key in row and hashlib.sha256(path.read_bytes()).hexdigest() != row[key]:
+                    raise ValueError("input file hash differs from manifest")
+            image = load_image(paths[0], benchmark=True).array
+            reference = decode_bbbc039_mask(paths[1])
+            prediction = (segment_baseline(image, config) if method == "baseline"
+                          else segment_stardist(image, config, model))
+            tifffile.imwrite(directory / f"{identifier}.tif", prediction)
+            metrics.append({
+                "image_id": identifier, "method": method,
+                "config_hash": canonical_config_hash(config),
+                "environment_hash": environment_hash, "execution_mode": execution_mode,
+                **{key: member[key] for key in (
+                    "primary_non_overlap", "complete_test", "overlap_subset"
+                )},
+                **evaluate_image(reference, prediction),
+            })
+        summaries[method] = summarize_cohorts(metrics)
+        exported.extend(metrics)
+    pd.DataFrame(exported).to_csv(destination / "per-image.csv", index=False)
+    write_json_atomic(destination / "aggregate.json", summaries)
+    write_json_atomic(destination / "status.json", {"status": "complete", "run_id": run_id})
+    return destination
 
 
 def select_configuration(results: pd.DataFrame) -> dict[str, object]:

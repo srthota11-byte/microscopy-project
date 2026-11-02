@@ -10,7 +10,11 @@ from typing import Annotated
 
 import typer
 
-from microscopy_benchmark.analysis import freeze_configuration, run_validation_search
+from microscopy_benchmark.analysis import (
+    freeze_configuration,
+    run_frozen_evaluation,
+    run_validation_search,
+)
 from microscopy_benchmark.config import BaselineConfig, StarDistConfig
 from microscopy_benchmark.data import prepare_bbbc039
 from microscopy_benchmark.overlap import audit_overlap
@@ -100,6 +104,28 @@ def freeze_config_command(
     if not payload.get("selections"):
         raise typer.BadParameter("search must contain completed validation selections")
     typer.echo(freeze_configuration(payload, output))
+
+
+@app.command("evaluate-frozen-test")
+def evaluate_frozen_test_command(
+    frozen: Annotated[Path, typer.Option("--frozen")],
+    manifest: Annotated[Path, typer.Option("--manifest")],
+    inclusion: Annotated[Path, typer.Option("--inclusion")],
+    output: Annotated[Path, typer.Option("--output")],
+    mode: Annotated[str, typer.Option("--mode")] = "cpu",
+    authorize_test: Annotated[bool, typer.Option("--authorize-test")] = False,
+) -> None:
+    """Evaluate frozen choices after explicit authorization to access test labels."""
+    if not authorize_test:
+        raise typer.BadParameter("explicit --authorize-test required after frozen-choice review")
+    try:
+        destination = run_frozen_evaluation(
+            frozen, manifest, inclusion, output, execution_mode=mode
+        )
+    except (OSError, RuntimeError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1) from error
+    typer.echo(destination)
 
 
 @app.command("prepare-bbbc039")
