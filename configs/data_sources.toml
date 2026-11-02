@@ -3,6 +3,13 @@ name = "BBBC039v1"
 source_page = "https://bbbc.broadinstitute.org/BBBC039"
 license = "CC0"
 
+[overlap_source]
+name = "BBBC038 stage1_train"
+source_page = "https://bbbc.broadinstitute.org/BBBC038"
+url = "https://data.broadinstitute.org/bbbc/BBBC038/stage1_train.zip"
+expected_sha256 = ""
+checksum_workflow = "Record URL, retrieval time, HTTP metadata, byte size and observed SHA-256; review before accepting."
+
 [[artifacts]]
 name = "images"
 url = "https://data.broadinstitute.org/bbbc/BBBC039/images.zip"

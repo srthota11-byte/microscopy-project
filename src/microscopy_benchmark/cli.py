@@ -8,12 +8,28 @@ from typing import Annotated
 import typer
 
 from microscopy_benchmark.data import prepare_bbbc039
+from microscopy_benchmark.overlap import audit_overlap
 from microscopy_benchmark.provenance import capture_environment, write_json_atomic
 
 app = typer.Typer(
     help="2D fluorescence nuclei segmentation benchmark.",
     no_args_is_help=True,
 )
+
+
+@app.command("audit-overlap")
+def audit_overlap_command(
+    manifest: Annotated[Path, typer.Option("--manifest")],
+    bbbc038_root: Annotated[Path, typer.Option("--bbbc038-root")],
+    output: Annotated[Path, typer.Option("--output")],
+) -> None:
+    """Audit prepared BBBC039 images against extracted BBBC038 training images."""
+    try:
+        report = audit_overlap(manifest, bbbc038_root, output)
+    except (OSError, RuntimeError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1) from error
+    typer.echo(f"Overlap audit: {report}")
 
 
 @app.callback()
