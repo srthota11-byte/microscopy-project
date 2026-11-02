@@ -17,16 +17,17 @@ from typing import Literal
 
 import tensorflow as tf
 
+from microscopy_benchmark.pretrained import verify_tensorflow_device
+
 
 def capture_environment(execution_mode: Literal["cpu", "gpu"]) -> dict[str, object]:
     """Capture enough machine and package state to identify a benchmark run."""
     if execution_mode not in {"cpu", "gpu"}:
         raise ValueError(f"Unsupported execution mode: {execution_mode}")
 
-    cpu_devices = _tensorflow_device_names("CPU")
-    gpu_devices = _tensorflow_device_names("GPU")
-    if execution_mode == "gpu" and not gpu_devices:
-        raise RuntimeError("TensorFlow did not detect a GPU in the project environment")
+    device_proof = verify_tensorflow_device(execution_mode)
+    cpu_devices = device_proof["physical_devices"]["cpu"]
+    gpu_devices = device_proof["physical_devices"]["gpu"]
 
     release = platform.release()
     return {
@@ -57,6 +58,8 @@ def capture_environment(execution_mode: Literal["cpu", "gpu"]) -> dict[str, obje
             "tensorflow": tf.__version__,
             "stardist": importlib.metadata.version("stardist"),
         },
+        "model": device_proof["model"],
+        "device_verification": device_proof["verification"],
         "packages": _package_versions(),
         "tensorflow_devices": {"cpu": cpu_devices, "gpu": gpu_devices},
     }

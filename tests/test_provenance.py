@@ -33,6 +33,11 @@ def test_capture_environment_records_required_versions() -> None:
     assert result["versions"]["python"].startswith("3.11.")
     assert result["versions"]["tensorflow"] == "2.21.0"
     assert result["versions"]["stardist"] == "0.9.2"
+    assert result["model"]["identifier"] == "2D_versatile_fluo"
+    assert result["model"]["archive_url"].endswith("python_2D_versatile_fluo.zip")
+    assert len(result["model"]["sha256"]) == 64
+    assert result["device_verification"]["command"]
+    assert result["device_verification"]["output"]
     assert result["packages"]["tensorflow"] == "2.21.0"
     assert result["packages"]["stardist"] == "0.9.2"
     assert isinstance(result["tensorflow_devices"]["cpu"], list)

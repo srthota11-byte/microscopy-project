@@ -16,3 +16,11 @@ def test_prepare_bbbc039_command_is_discoverable() -> None:
     assert result.exit_code == 0
     assert "accept-observed-hashes" in result.stdout
     assert "data_sources.toml" in result.stdout
+
+
+def test_verify_environment_command_is_discoverable() -> None:
+    result = CliRunner().invoke(app, ["verify-environment", "--help"])
+
+    assert result.exit_code == 0
+    assert "--mode" in result.stdout
+    assert "--output" in result.stdout

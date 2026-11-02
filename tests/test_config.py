@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 from pydantic import BaseModel, ConfigDict, ValidationError
 
-from microscopy_benchmark.config import BaselineConfig, canonical_config_hash
+from microscopy_benchmark.config import (
+    BaselineConfig,
+    StarDistConfig,
+    canonical_config_hash,
+)
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -57,4 +61,37 @@ def test_baseline_grid_contains_only_the_approved_search_space() -> None:
         "local_block_size": 51,
         "local_offset": 0.0,
     }
+
+
+def test_stardist_config_rejects_invalid_thresholds() -> None:
+    with pytest.raises(ValidationError):
+        StarDistConfig(
+            percentile_low=99.8,
+            percentile_high=1.0,
+            probability_threshold=1.1,
+            nms_threshold=0.3,
+        )
+
+
+def test_stardist_grid_uses_only_predeclared_values() -> None:
+    grid = tomllib.loads(
+        (PROJECT_ROOT / "configs" / "stardist-grid.toml").read_text("utf-8")
+    )["stardist_grid"]
+
+    assert grid["percentile_pairs"] == [[1.0, 99.8], [0.5, 99.5], [2.0, 99.8]]
+    default = grid["pretrained_probability_default"]
+    assert grid["probability_thresholds"] == pytest.approx([
+        max(0.0, default - 0.10),
+        default,
+        min(1.0, default + 0.10),
+    ])
+    assert grid["nms_threshold"] == grid["pretrained_nms_default"]
+
+
+def test_smoke_config_records_observed_cpu_fallback() -> None:
+    smoke = tomllib.loads((PROJECT_ROOT / "configs" / "smoke.toml").read_text("utf-8"))
+
+    assert smoke["execution"]["mode"] == "cpu"
+    assert smoke["execution"]["gpu_verified"] is False
+    assert "TensorFlow 2.21.0 returned no physical GPU" in smoke["execution"]["reason"]
 

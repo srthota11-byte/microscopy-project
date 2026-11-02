@@ -6,3 +6,8 @@ intensity_percentiles = [1.0, 99.8]
 local_block_size = 51
 local_offset = 0.0
 
+[execution]
+mode = "cpu"
+gpu_verified = false
+reason = "TensorFlow 2.21.0 returned no physical GPU because required GPU libraries could not be loaded."
+

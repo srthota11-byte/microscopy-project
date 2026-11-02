@@ -8,6 +8,7 @@ from typing import Annotated
 import typer
 
 from microscopy_benchmark.data import prepare_bbbc039
+from microscopy_benchmark.provenance import capture_environment, write_json_atomic
 
 app = typer.Typer(
     help="2D fluorescence nuclei segmentation benchmark.",
@@ -39,3 +40,21 @@ def prepare_bbbc039_command(
         typer.echo(str(error), err=True)
         raise typer.Exit(code=1) from error
     typer.echo(f"Prepared manifest: {manifest}")
+
+
+@app.command("verify-environment")
+def verify_environment_command(
+    mode: Annotated[str, typer.Option("--mode")] = "cpu",
+    output: Annotated[Path, typer.Option("--output")] = Path("artifacts/environment.json"),
+) -> None:
+    """Verify TensorFlow devices and record reproducibility metadata."""
+    if mode not in {"cpu", "gpu"}:
+        typer.echo("--mode must be either 'cpu' or 'gpu'", err=True)
+        raise typer.Exit(code=2)
+    try:
+        environment = capture_environment(mode)
+        write_json_atomic(output, environment)
+    except (OSError, RuntimeError, ValueError) as error:
+        typer.echo(str(error), err=True)
+        raise typer.Exit(code=1) from error
+    typer.echo(f"Verified {mode.upper()} environment: {output}")

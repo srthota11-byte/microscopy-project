@@ -1,0 +1,6 @@
+[stardist_grid]
+percentile_pairs = [[1.0, 99.8], [0.5, 99.5], [2.0, 99.8]]
+pretrained_probability_default = 0.479071
+probability_thresholds = [0.379071, 0.479071, 0.579071]
+pretrained_nms_default = 0.3
+nms_threshold = 0.3

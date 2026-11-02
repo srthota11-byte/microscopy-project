@@ -6,7 +6,7 @@ import hashlib
 import json
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class BaselineConfig(BaseModel):
@@ -36,6 +36,22 @@ class BaselineConfig(BaseModel):
             raise ValueError("local_block_size must be odd")
         return value
 
+
+class StarDistConfig(BaseModel):
+    """Explicit normalization and detection thresholds for pretrained StarDist."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    percentile_low: float = Field(ge=0.0, le=100.0)
+    percentile_high: float = Field(ge=0.0, le=100.0)
+    probability_threshold: float = Field(ge=0.0, le=1.0)
+    nms_threshold: float = Field(ge=0.0, le=1.0)
+
+    @model_validator(mode="after")
+    def validate_percentile_order(self) -> StarDistConfig:
+        if self.percentile_low >= self.percentile_high:
+            raise ValueError("percentile_low must be less than percentile_high")
+        return self
 
 def canonical_config_hash(config: BaseModel) -> str:
     """Return the SHA-256 of a model's canonical UTF-8 JSON representation."""
