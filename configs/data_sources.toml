@@ -1,0 +1,19 @@
+[dataset]
+name = "BBBC039v1"
+source_page = "https://bbbc.broadinstitute.org/BBBC039"
+license = "CC0"
+
+[[artifacts]]
+name = "images"
+url = "https://data.broadinstitute.org/bbbc/BBBC039/images.zip"
+expected_sha256 = ""
+
+[[artifacts]]
+name = "masks"
+url = "https://data.broadinstitute.org/bbbc/BBBC039/masks.zip"
+expected_sha256 = ""
+
+[[artifacts]]
+name = "metadata"
+url = "https://data.broadinstitute.org/bbbc/BBBC039/metadata.zip"
+expected_sha256 = ""
