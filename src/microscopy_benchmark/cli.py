@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import tomllib
 from itertools import product
 from pathlib import Path
@@ -25,6 +27,19 @@ app = typer.Typer(
     help="2D fluorescence nuclei segmentation benchmark.",
     no_args_is_help=True,
 )
+
+
+@app.command("app")
+def app_command(
+    port: Annotated[int, typer.Option("--port")] = 8501,
+) -> None:
+    """Launch the local-only inspector bound to 127.0.0.1."""
+    script = Path(__file__).resolve().parents[2] / "app.py"
+    subprocess.run([
+        sys.executable, "-m", "streamlit", "run", str(script),
+        "--server.address", "127.0.0.1", "--server.port", str(port),
+        "--browser.gatherUsageStats", "false",
+    ], check=True)
 
 
 @app.command("build-review-packet")
