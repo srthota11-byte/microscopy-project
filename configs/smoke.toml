@@ -1,0 +1,8 @@
+[baseline]
+threshold_method = "global_otsu"
+min_object_size = 32
+marker_min_distance = 5
+intensity_percentiles = [1.0, 99.8]
+local_block_size = 51
+local_offset = 0.0
+

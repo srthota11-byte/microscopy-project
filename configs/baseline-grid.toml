@@ -1,0 +1,7 @@
+[baseline_grid]
+threshold_methods = ["global_otsu", "local"]
+min_object_sizes = [16, 32, 64]
+marker_min_distances = [3, 5, 7]
+intensity_percentiles = [1.0, 99.8]
+local_block_size = 51
+local_offset = 0.0
