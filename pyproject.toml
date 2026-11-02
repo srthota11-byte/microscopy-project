@@ -1,0 +1,61 @@
+[build-system]
+requires = ["hatchling>=1.25,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "microscopy-benchmark"
+version = "0.1.0"
+description = "Reproducible 2D fluorescence nuclei segmentation benchmark"
+readme = "README.md"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+  "imageio>=2.34,<3",
+  "matplotlib>=3.8,<4",
+  "numba==0.68.1",
+  "numpy>=1.26,<3",
+  "pandas>=2.2,<4",
+  "pillow>=10,<13",
+  "platformdirs>=4,<5",
+  "pydantic>=2.7,<3",
+  "requests>=2.32,<3",
+  "rich>=13,<15",
+  "scikit-image>=0.23,<1",
+  "scipy>=1.12,<2",
+  "stardist==0.9.2",
+  "streamlit>=1.36,<2",
+  "tensorflow==2.21.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "tensorflow[and-cuda]==2.21.0; sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "tifffile>=2024.8,<2027",
+  "typer>=0.12,<1",
+]
+
+[project.scripts]
+microscopy-benchmark = "microscopy_benchmark.cli:app"
+
+[dependency-groups]
+dev = [
+  "jupyter>=1,<2",
+  "pytest>=8,<10",
+  "pytest-cov>=5,<8",
+  "ruff>=0.6,<1",
+]
+
+[tool.uv]
+environments = [
+  "sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "sys_platform == 'darwin' and platform_machine == 'arm64'",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/microscopy_benchmark"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]

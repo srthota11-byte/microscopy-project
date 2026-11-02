@@ -1,1 +1,12 @@
 .worktrees/
+.cache/
+.ipynb_checkpoints/
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.venv/
+__pycache__/
+*.py[cod]
+data/
+models/
+results/
