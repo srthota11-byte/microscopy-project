@@ -1,0 +1,412 @@
+"""Local Streamlit workflow for configurable native-plane confocal analysis."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import streamlit as st
+
+from microscopy_benchmark.config import BaselineConfig
+from microscopy_benchmark.measurements import analyze_plane
+from microscopy_benchmark.multichannel import bundle_run, run_multichannel
+from microscopy_benchmark.panels import (
+    AnalysisSettings,
+    Marker,
+    MarkerSettings,
+    PanelConfig,
+    RectROI,
+    display_scale,
+    load_panel,
+    request_fingerprint,
+)
+from microscopy_benchmark.volume_io import inspect_volume, read_plane, read_projection
+
+PROJECT = Path(__file__).resolve().parents[2]
+ROLES = ["nuclei", "cell_signal", "puncta", "regional", "intensity"]
+
+
+def local_path(value: str) -> Path:
+    value = value.strip().strip('"')
+    if os.name != "nt" and len(value) > 2 and value[1:3] in {":\\", ":/"}:
+        value = f"/mnt/{value[0].lower()}/" + value[3:].replace("\\", "/")
+    return Path(value).expanduser().resolve()
+
+
+@st.cache_data(max_entries=12, show_spinner=False)
+def _plane(path, revision, channel, selection):
+    return read_plane(Path(path), channel=channel, **selection)
+
+
+def _rectangle_editor(prefix, width, height):
+    cols = st.columns(4)
+    values = {}
+    for column, name, default, maximum in zip(
+        cols,
+        ("x0", "y0", "x1", "y1"),
+        (0, 0, width, height),
+        (width - 1, height - 1, width, height),
+        strict=True,
+    ):
+        values[name] = column.number_input(
+            name, min_value=0, max_value=maximum, value=default, key=f"{prefix}_{name}"
+        )
+    return RectROI(**values)
+
+
+def _axis(name, size, default=0):
+    if size > 1:
+        return st.slider(f"{name} index (0-based)", 0, size - 1, default, key=f"mc_{name.lower()}")
+    st.caption(f"{name}: one available")
+    return 0
+
+
+def _settings_editor(info, preset):
+    preset_identity = (preset.model_dump_json(), info.sizes["C"])
+    if st.session_state.get("mc_preset_identity") != preset_identity:
+        prefixes = (
+            "mc_name_",
+            "mc_channel_",
+            "mc_roles_",
+            "mc_threshold_",
+            "mc_manual_",
+            "mc_area_",
+            "mc_bg_",
+            "mc_bg_rect_",
+        )
+        for key in list(st.session_state):
+            if key.startswith(prefixes) or key in {
+                "mc_confirmed",
+                "mc_marker_count",
+                "mc_compartment",
+            }:
+                del st.session_state[key]
+        st.session_state["mc_preset_identity"] = preset_identity
+    with st.expander("Marker panel & analysis settings", expanded=False):
+        st.caption("Marker names and roles are editable. Assign each source channel at most once.")
+        confirmed = st.checkbox(
+            "Mentor has confirmed this channel mapping",
+            value=preset.mapping_confirmed,
+            key="mc_confirmed",
+        )
+        count = st.number_input(
+            "Number of marker entries", 1, 16, len(preset.markers), key="mc_marker_count"
+        )
+        markers, options = [], {}
+        for i in range(count):
+            original = (
+                preset.markers[i] if i < len(preset.markers) else Marker(name=f"Marker {i + 1}")
+            )
+            st.markdown(f"**Marker {i + 1}**")
+            a, b = st.columns(2)
+            name = a.text_input("Marker name", original.name, key=f"mc_name_{i}")
+            choices = [None, *range(info.sizes["C"])]
+            initial = original.channel if original.channel in choices else None
+            channel = b.selectbox(
+                "Source channel",
+                choices,
+                index=choices.index(initial),
+                format_func=lambda c: (
+                    "Unassigned"
+                    if c is None
+                    else f"{c}: "
+                    + (info.channel_names[c] if c < len(info.channel_names) else "unnamed")
+                ),
+                key=f"mc_channel_{i}",
+            )
+            roles = st.multiselect(
+                "Analysis roles", ROLES, list(original.roles), key=f"mc_roles_{i}"
+            )
+            markers.append(Marker(name=name, channel=channel, roles=roles))
+            method = st.selectbox("Threshold", ["otsu", "manual"], key=f"mc_threshold_{i}")
+            manual = (
+                st.number_input(
+                    "Manual threshold (native intensity)", value=100.0, key=f"mc_manual_{i}"
+                )
+                if method == "manual"
+                else None
+            )
+            area = st.number_input(
+                "Minimum signal-region area (pixels)", 1, 1000000, 16, key=f"mc_area_{i}"
+            )
+            background = st.number_input(
+                "Subtract background intensity", value=0.0, key=f"mc_bg_{i}"
+            )
+            background_roi = None
+            if st.checkbox("Estimate background from a rectangle", key=f"mc_bg_roi_{i}"):
+                background_roi = _rectangle_editor(
+                    f"mc_bg_rect_{i}", info.sizes["X"], info.sizes["Y"]
+                )
+            options[name] = MarkerSettings(
+                threshold_method=method,
+                manual_threshold=manual,
+                min_area=area,
+                background=background,
+                background_roi=background_roi,
+            )
+        panel = PanelConfig(name=preset.name, markers=markers, mapping_confirmed=confirmed)
+        assigned = [m.name for m in markers if m.channel is not None]
+        options = {name: value for name, value in options.items() if name in assigned}
+        compartment = st.selectbox(
+            "Compartment for spatial associations",
+            [None, *assigned],
+            format_func=lambda v: v or "No compartment",
+            key="mc_compartment",
+        )
+        roi = None
+        if st.checkbox("Restrict analysis to a rectangle", key="mc_use_roi"):
+            roi = _rectangle_editor("mc_roi", info.sizes["X"], info.sizes["Y"])
+        st.caption(
+            "Nuclei use watershed settings below; signal thresholds above apply to other roles."
+        )
+        nucleus_size = st.number_input("Nucleus minimum area", 1, 100000, 32, key="mc_nuc_area")
+        distance = st.number_input("Nucleus marker separation", 1, 100, 5, key="mc_nuc_distance")
+        nuclei_method = st.selectbox("Nuclei method", ["baseline", "stardist"], key="mc_nuc_method")
+        if nuclei_method == "stardist":
+            st.caption("Optional model weights download only when you click the load button.")
+            if st.button("Load / download pretrained StarDist", key="mc_load_model"):
+                from microscopy_benchmark.pretrained import load_stardist_model
+
+                st.session_state["mc_model"] = load_stardist_model()
+        settings = AnalysisSettings(
+            roi=roi,
+            marker_settings=options,
+            compartment_marker=compartment,
+            nuclei=BaselineConfig(
+                threshold_method="global_otsu",
+                min_object_size=nucleus_size,
+                marker_min_distance=distance,
+            ),
+            nuclei_method=nuclei_method,
+        )
+        st.download_button(
+            "Save panel JSON",
+            panel.model_dump_json(indent=2),
+            "panel.json",
+            mime="application/json",
+            key="mc_save_panel",
+        )
+    return panel, settings
+
+
+def _render_results(result, channels, contrast):
+    st.success("Analysis ready • experimental measurements")
+    st.dataframe(pd.DataFrame(result["summaries"]), width="stretch", hide_index=True)
+    tabs = st.tabs(["Detection overlays", "Objects", "Spatial associations"])
+    with tabs[0]:
+        columns = st.columns(2)
+        from skimage.segmentation import find_boundaries
+
+        for i, (name, labels) in enumerate(result["masks"].items()):
+            display = display_scale(channels[name], *contrast)
+            rgb = np.repeat(display[..., None], 3, axis=2)
+            rgb[find_boundaries(labels)] = (1, 0, 1)
+            columns[i % 2].image(
+                rgb, caption=f"{name} • magenta: detected boundaries", width="stretch"
+            )
+    with tabs[1]:
+        st.dataframe(pd.DataFrame(result["objects"]), width="stretch", hide_index=True)
+    with tabs[2]:
+        st.caption(
+            "Selected-plane spatial association; not evidence of uptake or molecular interaction."
+        )
+        st.dataframe(pd.DataFrame(result["associations"]), width="stretch", hide_index=True)
+    st.download_button(
+        "Download image summary CSV",
+        pd.DataFrame(result["summaries"]).to_csv(index=False),
+        "image-summary.csv",
+        mime="text/csv",
+        key="mc_summary_download",
+    )
+
+
+def render_multichannel():
+    st.subheader("Multichannel confocal workspace")
+    st.caption("Local files • native 2D measurements • full z-stack viewing")
+    folder = local_path(r"C:\Users\srtho\Downloads\Microscopy Analysis\Microscopy Data")
+    defaults = "\n".join(str(p) for p in sorted(folder.glob("*.nd2"))) if folder.is_dir() else ""
+    text = st.text_area(
+        "Local ND2 or OME-TIFF paths (one file per line)",
+        value=defaults,
+        key="mc_paths_text",
+        height=110,
+    )
+    st.caption("Windows paths are accepted in WSL. Files stay on this computer.")
+    if st.button("Open files", key="mc_open", type="primary"):
+        try:
+            paths = [local_path(line) for line in text.splitlines() if line.strip()]
+            if not paths:
+                raise ValueError("Enter at least one local file path.")
+            for path in paths:
+                inspect_volume(path)
+            st.session_state["mc_paths"] = [str(path) for path in paths]
+            st.session_state.pop("mc_result", None)
+            st.session_state.pop("mc_bundle", None)
+        except (OSError, ValueError, RuntimeError) as error:
+            st.error(f"Cannot open files: {error}")
+            return
+    paths = st.session_state.get("mc_paths")
+    if not paths:
+        st.info("Open local files to begin. Original files are read-only.")
+        return
+    try:
+        path = Path(
+            st.selectbox("Active image", paths, format_func=lambda v: Path(v).name, key="mc_active")
+        )
+        series = st.number_input("Series / scene index", min_value=0, value=0, key="mc_series")
+        info = inspect_volume(path, series=series)
+        a, b, c = st.columns(3)
+        a.metric("Channels", info.sizes["C"])
+        b.metric("Z planes", info.sizes["Z"])
+        c.metric("Plane size", f"{info.sizes['X']} × {info.sizes['Y']}")
+        calibration = (
+            f"{info.pixel_size_um[0]:.4f} × {info.pixel_size_um[1]:.4f} µm/pixel"
+            if info.pixel_size_um
+            else "XY calibration unknown; pixel units"
+        )
+        st.caption(
+            f"{info.dtype} • {calibration} • Z step: {info.z_step_um} µm • "
+            f"{info.objective or 'Objective unknown'}"
+        )
+        selection = {
+            "series": series,
+            "z": _axis("Z", info.sizes["Z"], info.sizes["Z"] // 2),
+            "time": _axis("Time", info.sizes["T"]),
+            "position": _axis("Position", info.sizes["P"]),
+        }
+        preset_name = st.selectbox(
+            "Panel preset", ["lab-provisional", "tau-template", "glia-template"], key="mc_preset"
+        )
+        preset = load_panel(PROJECT / "configs" / "panels" / f"{preset_name}.json")
+        uploaded_panel = st.file_uploader(
+            "Or load a saved panel JSON", type=["json"], key="mc_panel_upload"
+        )
+        if uploaded_panel is not None:
+            preset = PanelConfig.model_validate_json(uploaded_panel.getvalue())
+        panel, settings = _settings_editor(info, preset)
+        if not panel.mapping_confirmed:
+            st.warning("Provisional channel mapping — confirm marker identities with your mentor.")
+        st.caption(
+            "All analyses remain experimental_unvalidated, including confirmed channel mappings."
+        )
+        fingerprint = request_fingerprint(path, selection, panel, settings)
+        contrast = st.slider(
+            "Display percentile range", 0.0, 100.0, (1.0, 99.8), step=0.1, key="mc_contrast"
+        )
+        if contrast[0] >= contrast[1]:
+            st.error("Display high percentile must exceed the low percentile.")
+            return
+        assigned = [m for m in panel.markers if m.channel is not None]
+        revision = (path.stat().st_size, path.stat().st_mtime_ns)
+        channels = {m.name: _plane(str(path), revision, m.channel, selection) for m in assigned}
+        preview_mode = st.radio(
+            "Preview",
+            ["Selected plane", "Maximum projection (display only)"],
+            horizontal=True,
+            key="mc_preview_mode",
+        )
+        preview = channels
+        if preview_mode != "Selected plane":
+            if st.button("Generate display projection", key="mc_project"):
+                projected = {
+                    m.name: read_projection(
+                        path,
+                        channel=m.channel,
+                        time=selection["time"],
+                        position=selection["position"],
+                        series=series,
+                    )
+                    for m in assigned
+                }
+                st.session_state["mc_projection"] = (fingerprint, projected)
+            stored = st.session_state.get("mc_projection")
+            preview = stored[1] if stored and stored[0] == fingerprint else {}
+            st.info("Projection is for display. Analyze always uses the selected native Z plane.")
+        columns = st.columns(2)
+        colors = [(0.25, 0.4, 1), (0, 1, 0.3), (1, 0.15, 0.1), (1, 0, 1)]
+        merged = np.zeros((info.sizes["Y"], info.sizes["X"], 3), dtype=np.float32)
+        for i, (name, image) in enumerate(preview.items()):
+            display = display_scale(image, *contrast)
+            columns[i % 2].image(display, caption=name, clamp=True, width="stretch")
+            merged += display[..., None] * colors[i % len(colors)]
+        if preview:
+            st.image(
+                np.clip(merged, 0, 1),
+                caption="Merged display • independently scaled channels",
+                width="stretch",
+            )
+        if st.button(
+            "Analyze selected plane", key="mc_analyze", type="primary", disabled=not assigned
+        ):
+            result = analyze_plane(
+                channels,
+                panel,
+                settings,
+                pixel_size_um=info.pixel_size_um,
+                significant_bits=info.significant_bits,
+                model=st.session_state.get("mc_model"),
+            )
+            st.session_state["mc_result"] = {"fingerprint": fingerprint, "result": result}
+            st.session_state.pop("mc_bundle", None)
+        stored = st.session_state.get("mc_result")
+        if stored:
+            if stored["fingerprint"] != fingerprint:
+                st.warning(
+                    "Results are stale: file, plane, panel or settings changed. Analyze again."
+                )
+            else:
+                _render_results(stored["result"], channels, contrast)
+                output = st.text_input(
+                    "Export folder", str(PROJECT / "results" / "multichannel-ui"), key="mc_output"
+                )
+                if st.button("Export selected plane + QC bundle", key="mc_export"):
+                    run = run_multichannel(
+                        [path],
+                        panel,
+                        settings,
+                        local_path(output),
+                        plane_policy="index",
+                        **selection,
+                        model=st.session_state.get("mc_model"),
+                    )
+                    st.session_state["mc_bundle"] = (fingerprint, bundle_run(run), str(run))
+                saved = st.session_state.get("mc_bundle")
+                if saved and saved[0] == fingerprint:
+                    st.success(f"Saved locally: {saved[2]}")
+                    st.download_button(
+                        "Download result ZIP",
+                        saved[1],
+                        "multichannel-results.zip",
+                        mime="application/zip",
+                        key="mc_zip_download",
+                    )
+        with st.expander("Batch export all opened files"):
+            st.caption(
+                "Runs sequentially using the same panel/settings, one native plane per file."
+            )
+            policy = st.selectbox("Batch Z policy", ["middle", "index"], key="mc_batch_policy")
+            batch_output = st.text_input(
+                "Batch export folder",
+                str(PROJECT / "results" / "multichannel-batch"),
+                key="mc_batch_output",
+            )
+            if st.button("Run batch", key="mc_batch", disabled=not assigned):
+                run = run_multichannel(
+                    paths,
+                    panel,
+                    settings,
+                    local_path(batch_output),
+                    plane_policy=policy,
+                    **selection,
+                    model=st.session_state.get("mc_model"),
+                )
+                st.session_state["mc_batch_run"] = str(run)
+            if st.session_state.get("mc_batch_run"):
+                import json
+
+                run = Path(st.session_state["mc_batch_run"])
+                st.json(json.loads((run / "status.json").read_text()))
+    except (OSError, ValueError, RuntimeError, KeyError, IndexError) as error:
+        st.error(f"Cannot analyze this selection: {error}")

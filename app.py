@@ -15,9 +15,15 @@ from microscopy_benchmark.pretrained import load_stardist_model
 from microscopy_benchmark.visualization import render_overlay
 
 st.set_page_config(page_title="Nuclei inspector", layout="wide")
-st.title("Fluorescence nuclei inspector")
+st.title("Fluorescence research workspace")
 st.caption("Research use only; not for clinical diagnosis.")
-mode = st.radio("Source", ["Upload", "Prepared dataset", "Frozen results"])
+mode = st.radio("Source", ["Multichannel confocal", "Upload", "Prepared dataset", "Frozen results"])
+
+if mode == "Multichannel confocal":
+    from microscopy_benchmark.multichannel_ui import render_multichannel
+
+    render_multichannel()
+    st.stop()
 
 
 @st.cache_resource
