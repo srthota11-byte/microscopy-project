@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 import tomllib
+from dataclasses import asdict
 from itertools import product
 from pathlib import Path
 from typing import Annotated
@@ -20,13 +21,57 @@ from microscopy_benchmark.analysis import (
 )
 from microscopy_benchmark.config import BaselineConfig, StarDistConfig
 from microscopy_benchmark.data import prepare_bbbc039
+from microscopy_benchmark.multichannel import run_multichannel
 from microscopy_benchmark.overlap import audit_overlap
+from microscopy_benchmark.panels import AnalysisSettings, load_panel
 from microscopy_benchmark.provenance import capture_environment, write_json_atomic
+from microscopy_benchmark.volume_io import inspect_volume
 
 app = typer.Typer(
     help="2D fluorescence nuclei segmentation benchmark.",
     no_args_is_help=True,
 )
+
+
+@app.command("inspect-volume")
+def inspect_volume_command(path: Path, series: int = 0) -> None:
+    """Read local ND2/OME-TIFF dimensions, channels and calibration."""
+    payload = asdict(inspect_volume(path, series=series))
+    payload["path"] = str(payload["path"])
+    typer.echo(json.dumps(payload, indent=2))
+
+
+@app.command("analyze-multichannel")
+def analyze_multichannel_command(
+    paths: list[Path],
+    output: Annotated[Path, typer.Option("--output")],
+    panel: Path = Path("configs/panels/lab-provisional.json"),
+    settings: Path | None = None,
+    plane_policy: str = "middle",
+    z: int = 0,
+    time: int = 0,
+    position: int = 0,
+    series: int = 0,
+) -> None:
+    """Export experimental measurements from one native plane per local file."""
+    options = (
+        AnalysisSettings.model_validate_json(settings.read_text("utf-8"))
+        if settings
+        else AnalysisSettings()
+    )
+    typer.echo(
+        run_multichannel(
+            paths,
+            load_panel(panel),
+            options,
+            output,
+            plane_policy=plane_policy,
+            z=z,
+            time=time,
+            position=position,
+            series=series,
+        )
+    )
 
 
 @app.command("app")
@@ -35,11 +80,22 @@ def app_command(
 ) -> None:
     """Launch the local-only inspector bound to 127.0.0.1."""
     script = Path(__file__).resolve().parents[2] / "app.py"
-    subprocess.run([
-        sys.executable, "-m", "streamlit", "run", str(script),
-        "--server.address", "127.0.0.1", "--server.port", str(port),
-        "--browser.gatherUsageStats", "false",
-    ], check=True)
+    subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "streamlit",
+            "run",
+            str(script),
+            "--server.address",
+            "127.0.0.1",
+            "--server.port",
+            str(port),
+            "--browser.gatherUsageStats",
+            "false",
+        ],
+        check=True,
+    )
 
 
 @app.command("build-review-packet")
@@ -78,20 +134,33 @@ def _search_candidates(config: Path) -> tuple[dict, str]:
     baseline = tomllib.loads(Path(settings["baseline_grid"]).read_text("utf-8"))["baseline_grid"]
     stardist = tomllib.loads(Path(settings["stardist_grid"]).read_text("utf-8"))["stardist_grid"]
     candidates = {
-        "baseline": [BaselineConfig(
-            threshold_method=method, min_object_size=size, marker_min_distance=distance,
-            intensity_percentiles=baseline["intensity_percentiles"],
-            local_block_size=baseline["local_block_size"], local_offset=baseline["local_offset"],
-        ) for method, size, distance in product(
-            baseline["threshold_methods"], baseline["min_object_sizes"],
-            baseline["marker_min_distances"],
-        )],
-        "stardist": [StarDistConfig(
-            percentile_low=pair[0], percentile_high=pair[1],
-            probability_threshold=probability, nms_threshold=stardist["nms_threshold"],
-        ) for pair, probability in product(
-            stardist["percentile_pairs"], stardist["probability_thresholds"],
-        )],
+        "baseline": [
+            BaselineConfig(
+                threshold_method=method,
+                min_object_size=size,
+                marker_min_distance=distance,
+                intensity_percentiles=baseline["intensity_percentiles"],
+                local_block_size=baseline["local_block_size"],
+                local_offset=baseline["local_offset"],
+            )
+            for method, size, distance in product(
+                baseline["threshold_methods"],
+                baseline["min_object_sizes"],
+                baseline["marker_min_distances"],
+            )
+        ],
+        "stardist": [
+            StarDistConfig(
+                percentile_low=pair[0],
+                percentile_high=pair[1],
+                probability_threshold=probability,
+                nms_threshold=stardist["nms_threshold"],
+            )
+            for pair, probability in product(
+                stardist["percentile_pairs"],
+                stardist["probability_thresholds"],
+            )
+        ],
     }
     return candidates, settings["execution_mode"]
 
@@ -116,9 +185,9 @@ def smoke_command(
     """Run one training image through both adapters."""
     candidates, mode = _search_candidates(config)
     candidates = {method: values[:1] for method, values in candidates.items()}
-    typer.echo(run_validation_search(
-        manifest, candidates, output, execution_mode=mode, split="train"
-    ))
+    typer.echo(
+        run_validation_search(manifest, candidates, output, execution_mode=mode, split="train")
+    )
 
 
 @app.command("freeze-config")
