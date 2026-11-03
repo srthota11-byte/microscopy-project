@@ -17,7 +17,7 @@ from microscopy_benchmark.panels import (
 )
 
 
-def test_panel_round_trip_retains_provisional_mapping(tmp_path):
+def test_panel_round_trip_retains_user_confirmed_mapping(tmp_path):
     panel = load_panel(Path(__file__).parents[1] / "configs/panels/lab-provisional.json")
     assert [(m.name, m.channel) for m in panel.markers] == [
         ("DAPI", 0),
@@ -25,7 +25,7 @@ def test_panel_round_trip_retains_provisional_mapping(tmp_path):
         ("CD68", 2),
         ("MC1", 3),
     ]
-    assert not panel.mapping_confirmed
+    assert panel.mapping_confirmed
     save_panel(panel, tmp_path / "panel.json")
     assert load_panel(tmp_path / "panel.json") == panel
     renamed = Marker(name="other", channel=0, roles=panel.markers[0].roles)

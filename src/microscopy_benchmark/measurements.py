@@ -6,11 +6,11 @@ from collections.abc import Mapping
 
 import numpy as np
 from scipy import ndimage as ndi
-from skimage.filters import threshold_otsu
 from skimage.measure import regionprops
 
 from microscopy_benchmark.baseline import segment_baseline
 from microscopy_benchmark.config import StarDistConfig
+from microscopy_benchmark.detection import detect_signal
 from microscopy_benchmark.panels import AnalysisSettings, MarkerSettings, PanelConfig
 from microscopy_benchmark.pretrained import segment_stardist
 
@@ -86,7 +86,11 @@ def analyze_plane(
                 )
                 labels = segment_stardist(array, star, model)
             else:
-                labels = segment_baseline(array, settings.nuclei)
+                working = array
+                if settings.nuclei_method == "smoothed_baseline":
+                    working = ndi.gaussian_filter(array.astype(float), 0.8)
+                    working = np.maximum(working - ndi.gaussian_filter(working, 12), 0)
+                labels = segment_baseline(working, settings.nuclei)
             labels = labels.copy()
             labels[~roi] = 0
             ids = np.unique(labels[labels > 0])
@@ -97,19 +101,9 @@ def analyze_plane(
             threshold = None
             algorithm = f"nuclei_{settings.nuclei_method}"
         else:
-            threshold = (
-                float(options.manual_threshold)
-                if options.threshold_method == "manual"
-                else float(threshold_otsu(values))
-            )
-            foreground = (array > threshold) & roi
-            initial, _ = ndi.label(foreground)
-            sizes = np.bincount(initial.ravel())
-            keep = sizes >= options.min_area
-            keep[0] = False
-            labels, _ = ndi.label(keep[initial])
-            labels = labels.astype(np.int32)
-            algorithm = "native_threshold_connected_regions"
+            labels, detection_evidence = detect_signal(array, roi, options)
+            threshold = detection_evidence["threshold"]
+            algorithm = detection_evidence["algorithm"]
         masks[marker.name] = labels
         foreground = labels > 0
         for region in regionprops(labels):
@@ -149,7 +143,12 @@ def analyze_plane(
                 "saturation_fraction": saturation,
                 "empty_mask": not bool(foreground.any()),
                 "algorithm": algorithm,
-                "threshold_native": threshold,
+                "threshold_native": threshold
+                if "nuclei" not in marker.roles and options.detection_method == "threshold"
+                else None,
+                "detection_evidence": detection_evidence
+                if "nuclei" not in marker.roles
+                else {"algorithm": algorithm},
                 "connectivity": 1,
                 **_intensity(values, background),
             }

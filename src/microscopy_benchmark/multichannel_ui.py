@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import streamlit as st
+import tifffile
 
 from microscopy_benchmark.config import BaselineConfig
+from microscopy_benchmark.detection import validate_reference
 from microscopy_benchmark.measurements import analyze_plane
 from microscopy_benchmark.multichannel import bundle_run, run_multichannel
 from microscopy_benchmark.panels import (
@@ -71,6 +75,11 @@ def _settings_editor(info, preset):
             "mc_channel_",
             "mc_roles_",
             "mc_threshold_",
+            "mc_detector_",
+            "mc_smoothing_",
+            "mc_background_scale_",
+            "mc_lowratio_",
+            "mc_peakdistance_",
             "mc_manual_",
             "mc_area_",
             "mc_bg_",
@@ -95,6 +104,17 @@ def _settings_editor(info, preset):
             "Number of marker entries", 1, 16, len(preset.markers), key="mc_marker_count"
         )
         markers, options = [], {}
+        if st.button("Apply candidate starting points (unvalidated)", key="mc_candidate_defaults"):
+            for i, marker in enumerate(preset.markers):
+                detector = (
+                    "process_hysteresis"
+                    if "cell_signal" in marker.roles
+                    else ("puncta_watershed" if "puncta" in marker.roles else "regional_smooth")
+                )
+                st.session_state[f"mc_detector_{i}"] = detector
+                st.session_state[f"mc_threshold_{i}"] = "robust_otsu"
+                st.session_state[f"mc_area_{i}"] = 4 if "puncta" in marker.roles else 16
+            st.session_state["mc_nuc_method"] = "baseline"
         for i in range(count):
             original = (
                 preset.markers[i] if i < len(preset.markers) else Marker(name=f"Marker {i + 1}")
@@ -120,10 +140,48 @@ def _settings_editor(info, preset):
                 "Analysis roles", ROLES, list(original.roles), key=f"mc_roles_{i}"
             )
             markers.append(Marker(name=name, channel=channel, roles=roles))
-            method = st.selectbox("Threshold", ["otsu", "manual"], key=f"mc_threshold_{i}")
+            if "nuclei" in roles:
+                st.caption(
+                    "Nuclear detection uses the separate Nuclei method controls below; "
+                    "signal controls here apply to non-nuclear roles."
+                )
+            detector = st.selectbox(
+                "Signal detection method",
+                ["threshold", "process_hysteresis", "puncta_watershed", "regional_smooth"],
+                key=f"mc_detector_{i}",
+            )
+            smoothing, background_scale, low_ratio, peak_distance = 0.8, 12.0, 0.45, 3
+            if detector != "threshold":
+                st.caption(
+                    "Candidate processing affects segmentation only; intensity measurements use "
+                    "the original data. Manual thresholds below use processed intensity units."
+                )
+                smoothing = st.number_input(
+                    "Smoothing sigma (pixels)", 0.0, 20.0, 0.8, key=f"mc_smoothing_{i}"
+                )
+                background_scale = st.number_input(
+                    "Broad background sigma (pixels; 0 disables)",
+                    0.0,
+                    100.0,
+                    12.0,
+                    key=f"mc_background_scale_{i}",
+                )
+                low_ratio = st.slider(
+                    "Weak/strong threshold ratio", 0.05, 1.0, 0.45, key=f"mc_lowratio_{i}"
+                )
+                peak_distance = st.number_input(
+                    "Punctum peak separation (pixels)", 1, 100, 3, key=f"mc_peakdistance_{i}"
+                )
+            method = st.selectbox(
+                "Threshold", ["otsu", "robust_otsu", "manual"], key=f"mc_threshold_{i}"
+            )
             manual = (
                 st.number_input(
-                    "Manual threshold (native intensity)", value=100.0, key=f"mc_manual_{i}"
+                    "Manual threshold ("
+                    + ("native" if detector == "threshold" else "processed")
+                    + " intensity)",
+                    value=100.0,
+                    key=f"mc_manual_{i}",
                 )
                 if method == "manual"
                 else None
@@ -140,6 +198,11 @@ def _settings_editor(info, preset):
                     f"mc_bg_rect_{i}", info.sizes["X"], info.sizes["Y"]
                 )
             options[name] = MarkerSettings(
+                detection_method=detector,
+                smoothing_sigma=smoothing,
+                background_sigma=background_scale,
+                low_threshold_ratio=low_ratio,
+                marker_distance=peak_distance,
                 threshold_method=method,
                 manual_threshold=manual,
                 min_area=area,
@@ -163,7 +226,9 @@ def _settings_editor(info, preset):
         )
         nucleus_size = st.number_input("Nucleus minimum area", 1, 100000, 32, key="mc_nuc_area")
         distance = st.number_input("Nucleus marker separation", 1, 100, 5, key="mc_nuc_distance")
-        nuclei_method = st.selectbox("Nuclei method", ["baseline", "stardist"], key="mc_nuc_method")
+        nuclei_method = st.selectbox(
+            "Nuclei method", ["baseline", "smoothed_baseline", "stardist"], key="mc_nuc_method"
+        )
         if nuclei_method == "stardist":
             st.caption("Optional model weights download only when you click the load button.")
             if st.button("Load / download pretrained StarDist", key="mc_load_model"):
@@ -350,6 +415,51 @@ def render_multichannel():
             )
             st.session_state["mc_result"] = {"fingerprint": fingerprint, "result": result}
             st.session_state.pop("mc_bundle", None)
+        if st.button(
+            "Compare original baseline with current settings",
+            key="mc_compare",
+            disabled=not assigned,
+        ):
+            baseline = analyze_plane(
+                channels,
+                panel,
+                AnalysisSettings(roi=settings.roi),
+                pixel_size_um=info.pixel_size_um,
+                significant_bits=info.significant_bits,
+            )
+            candidate = analyze_plane(
+                channels,
+                panel,
+                settings,
+                pixel_size_um=info.pixel_size_um,
+                significant_bits=info.significant_bits,
+                model=st.session_state.get("mc_model"),
+            )
+            st.session_state["mc_comparison"] = {
+                "fingerprint": fingerprint,
+                "baseline": baseline,
+                "candidate": candidate,
+            }
+            st.session_state["mc_result"] = {"fingerprint": fingerprint, "result": candidate}
+            st.session_state.pop("mc_bundle", None)
+        comparison = st.session_state.get("mc_comparison")
+        if comparison and comparison["fingerprint"] == fingerprint:
+            with st.expander("Before / after comparison", expanded=True):
+                st.info(
+                    "Differences between methods are not accuracy scores. "
+                    "Candidate settings still require reference review."
+                )
+                from skimage.segmentation import find_boundaries
+
+                for name in channels:
+                    st.write(name)
+                    columns = st.columns(3)
+                    native = display_scale(channels[name], *contrast)
+                    columns[0].image(native, caption="Native plane", width="stretch")
+                    for column, key in zip(columns[1:], ("baseline", "candidate"), strict=True):
+                        rgb = np.repeat(native[..., None], 3, axis=2)
+                        rgb[find_boundaries(comparison[key]["masks"][name])] = (1, 0, 1)
+                        column.image(rgb, caption=key, width="stretch")
         stored = st.session_state.get("mc_result")
         if stored:
             if stored["fingerprint"] != fingerprint:
@@ -358,6 +468,64 @@ def render_multichannel():
                 )
             else:
                 _render_results(stored["result"], channels, contrast)
+                with st.expander("Validate against a reviewed reference mask"):
+                    st.caption(
+                        "Use a full-plane, aligned TIFF mask for this exact file/Z slice. "
+                        "Binary masks evaluate foreground only; integer instance labels evaluate "
+                        "object detection. Do not use a prediction as ground truth."
+                    )
+                    reference_path = st.text_input(
+                        "Local reviewed reference TIFF", key="mc_ref_path"
+                    )
+                    reference_kind = st.selectbox(
+                        "Reference type", ["foreground", "instances"], key="mc_ref_kind"
+                    )
+                    reference_marker = st.selectbox(
+                        "Reference marker", list(channels), key="mc_ref_marker"
+                    )
+                    if st.button("Evaluate reference", key="mc_validate"):
+                        ref_path = local_path(reference_path)
+                        reference = tifffile.imread(ref_path)
+                        report = {
+                            "scope": "user-provided reference; selected plane only",
+                            "marker": reference_marker,
+                            "source": str(path),
+                            "selection": selection,
+                            "panel": panel.model_dump(mode="json"),
+                            "settings": settings.model_dump(mode="json"),
+                            "reference_sha256": hashlib.sha256(ref_path.read_bytes()).hexdigest(),
+                        }
+                        with path.open("rb") as handle:
+                            report["source_sha256"] = hashlib.file_digest(
+                                handle, "sha256"
+                            ).hexdigest()
+                        evaluation_roi = np.ones(reference.shape, dtype=bool)
+                        if settings.roi is not None:
+                            evaluation_roi[:] = False
+                            rect = settings.roi
+                            evaluation_roi[rect.y0 : rect.y1, rect.x0 : rect.x1] = True
+                        predictions = {"current": stored["result"]}
+                        if comparison and comparison["fingerprint"] == fingerprint:
+                            predictions = {k: comparison[k] for k in ("baseline", "candidate")}
+                            report["baseline_settings"] = AnalysisSettings(
+                                roi=settings.roi
+                            ).model_dump(mode="json")
+                        report["metrics"] = {
+                            key: validate_reference(
+                                reference,
+                                value["masks"][reference_marker],
+                                kind=reference_kind,
+                                roi=evaluation_roi,
+                            )
+                            for key, value in predictions.items()
+                        }
+                        st.json(report)
+                        st.download_button(
+                            "Download reference validation JSON",
+                            json.dumps(report, indent=2),
+                            "reference-validation.json",
+                            mime="application/json",
+                        )
                 output = st.text_input(
                     "Export folder", str(PROJECT / "results" / "multichannel-ui"), key="mc_output"
                 )
@@ -404,8 +572,6 @@ def render_multichannel():
                 )
                 st.session_state["mc_batch_run"] = str(run)
             if st.session_state.get("mc_batch_run"):
-                import json
-
                 run = Path(st.session_state["mc_batch_run"])
                 st.json(json.loads((run / "status.json").read_text()))
     except (OSError, ValueError, RuntimeError, KeyError, IndexError) as error:

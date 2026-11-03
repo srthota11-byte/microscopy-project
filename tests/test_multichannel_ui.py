@@ -1,3 +1,5 @@
+import json
+
 import numpy as np
 import tifffile
 from streamlit.testing.v1 import AppTest
@@ -29,10 +31,24 @@ def test_native_plane_analysis_and_stale_results(tmp_path):
     app.button(key="mc_open").click().run()
     assert not app.exception
     assert app.slider(key="mc_z").value == 1
-    assert any("provisional" in warning.value.lower() for warning in app.warning)
+    assert app.checkbox(key="mc_confirmed").value is True
     app.button(key="mc_analyze").click().run()
     assert not app.exception
     assert len(app.dataframe) >= 2
+    app.button(key="mc_candidate_defaults").click().run()
+    assert app.selectbox(key="mc_detector_1").value == "process_hysteresis"
+    assert any("stale" in warning.value.lower() for warning in app.warning)
+    app.button(key="mc_compare").click().run()
+    assert not app.exception
+    assert set(app.session_state["mc_comparison"]) == {"fingerprint", "baseline", "candidate"}
+    reference = tmp_path / "reviewed-mask.tif"
+    tifffile.imwrite(reference, (data[1, 0] > 0).astype(np.uint8))
+    app.text_input(key="mc_ref_path").set_value(str(reference))
+    app.button(key="mc_validate").click().run()
+    assert not app.exception
+    report = json.loads(app.json[-1].value)
+    assert report["metrics"]["candidate"]["binary_dice"] == 1
+    assert report["reference_sha256"]
     app.text_input(key="mc_output").set_value(str(tmp_path / "exports"))
     app.button(key="mc_export").click().run()
     assert not app.exception

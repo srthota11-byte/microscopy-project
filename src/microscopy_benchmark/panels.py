@@ -55,7 +55,14 @@ class PanelConfig(StrictModel):
 
 
 class MarkerSettings(StrictModel):
-    threshold_method: Literal["otsu", "manual"] = "otsu"
+    detection_method: Literal[
+        "threshold", "process_hysteresis", "puncta_watershed", "regional_smooth"
+    ] = "threshold"
+    smoothing_sigma: float = Field(default=0.8, ge=0, le=20)
+    background_sigma: float = Field(default=12, ge=0, le=100)
+    low_threshold_ratio: float = Field(default=0.45, gt=0, le=1)
+    marker_distance: int = Field(default=3, ge=1, le=100)
+    threshold_method: Literal["otsu", "robust_otsu", "manual"] = "otsu"
     manual_threshold: float | None = None
     min_area: int = Field(default=16, ge=1)
     background: float = 0
@@ -76,7 +83,7 @@ class AnalysisSettings(StrictModel):
             threshold_method="global_otsu", min_object_size=32, marker_min_distance=5
         )
     )
-    nuclei_method: Literal["baseline", "stardist"] = "baseline"
+    nuclei_method: Literal["baseline", "smoothed_baseline", "stardist"] = "baseline"
     compartment_marker: str | None = None
 
 
