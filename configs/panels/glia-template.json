@@ -1,0 +1,8 @@
+{
+  "name": "Illustrative glial panel — assign channels",
+  "markers": [
+    {"name": "Nuclear counterstain", "channel": null, "roles": ["nuclei"]},
+    {"name": "Glial identity marker", "channel": null, "roles": ["cell_signal"]},
+    {"name": "Compartment marker", "channel": null, "roles": ["puncta"]}
+  ]
+}

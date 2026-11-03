@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "name": "Lab DAPI Iba1 CD68 MC1 (provisional)",
+  "mapping_confirmed": false,
+  "markers": [
+    {"name": "DAPI", "channel": 0, "roles": ["nuclei"]},
+    {"name": "Iba1", "channel": 1, "roles": ["cell_signal"]},
+    {"name": "CD68", "channel": 2, "roles": ["puncta"]},
+    {"name": "MC1", "channel": 3, "roles": ["regional"]}
+  ]
+}

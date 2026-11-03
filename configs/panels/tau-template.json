@@ -1,0 +1,8 @@
+{
+  "name": "Illustrative tau panel — assign channels",
+  "markers": [
+    {"name": "Nuclear counterstain", "channel": null, "roles": ["nuclei"]},
+    {"name": "Tau marker", "channel": null, "roles": ["regional", "intensity"]},
+    {"name": "Cell identity marker", "channel": null, "roles": ["cell_signal"]}
+  ]
+}
