@@ -468,6 +468,18 @@ def render_multichannel():
                 )
             else:
                 _render_results(stored["result"], channels, contrast)
+                from microscopy_benchmark.annotation_ui import render_annotation
+
+                render_annotation(
+                    channels,
+                    stored["result"],
+                    path,
+                    selection,
+                    panel,
+                    settings,
+                    fingerprint,
+                    PROJECT,
+                )
                 with st.expander("Validate against a reviewed reference mask"):
                     st.caption(
                         "Use a full-plane, aligned TIFF mask for this exact file/Z slice. "
