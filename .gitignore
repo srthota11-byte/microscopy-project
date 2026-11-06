@@ -5,6 +5,7 @@
 .pytest_cache/
 .ruff_cache/
 .venv/
+.venv-cellpose/
 __pycache__/
 *.py[cod]
 data/

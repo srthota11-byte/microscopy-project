@@ -1,0 +1,10 @@
+{
+  "dataset": "Fluorescent Neuronal Cells v2",
+  "collection": "green",
+  "source_page": "https://amsacta.unibo.it/id/eprint/7347/",
+  "url": "https://amsacta.unibo.it/id/eprint/7347/28/green.zip",
+  "license": "CC-BY-4.0",
+  "expected_sha256": "7760c3c55d236c17f2225a0a63e8e61a86c93d0645c7188bbe9652f22f520517",
+  "checksum_source": "https://constantinpape.github.io/torch-em/torch_em/data/datasets/light_microscopy/fluo_neuronal_cells.html",
+  "citation": "Clissa et al. Scientific Data 11, 184 (2024). doi:10.1038/s41597-024-03005-9"
+}

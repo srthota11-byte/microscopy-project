@@ -1,0 +1,4 @@
+# Isolated inference worker; install with uv pip install --python .venv-cellpose/bin/python -r ...
+cellpose==4.2.1.1
+torch==2.7.1
+torchvision==0.22.1
