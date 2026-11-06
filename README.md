@@ -7,3 +7,7 @@ The approved design and implementation plan are under `docs/superpowers/`. Setup
 The [public brain fluorescence workflow](docs/public-brain-benchmark.md) imports
 existing FNC v2 annotations and compares watershed, StarDist and an isolated
 Cellpose-SAM worker. Public benchmark scores are separate from lab validation.
+
+The [target-matched experiments](docs/target-matched-experiments.md) adapt DAPI
+segmentation using CSRefiner labels and benchmark Iba1 counts against ACCT human
+points. The trained DAPI candidate remains experimental and opt-in.

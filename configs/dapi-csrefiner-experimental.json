@@ -1,0 +1,29 @@
+{
+  "name": "DAPI CSRefiner experimental adaptation",
+  "state": "experimental_candidate_not_promoted",
+  "backend": "cellpose",
+  "cellpose_version": "4.2.1.1",
+  "pretrained_base": "cpsam_v2",
+  "weights_relative_to_repository": "results/dapi-adaptation-2026-11-06/models/dapi-csrefiner-100epochs",
+  "weights_sha256": "0408b5490247534b60b07ebf0e52d21400670d3a68ccaa8eb27e00e65a79cb88",
+  "target": "DAPI nuclei, single native 2D channel",
+  "training_dataset": "CSRefiner v2 Z96512T5, FFPE mouse brain, 0.5 micrometer/pixel",
+  "training_patch_count": 16,
+  "training_nucleus_count": 1037,
+  "epochs": 100,
+  "inference": {
+    "normalize": true,
+    "flow_threshold": 0.4,
+    "cellprob_threshold": 0.0,
+    "min_size": 15,
+    "batch_size": 1
+  },
+  "evaluation_relative_to_repository": "results/dapi-evaluation-2026-11-06/summary.json",
+  "limitations": [
+    "Same-section public validation is not independent-mouse or lab confocal validation.",
+    "Official test reference masks are binary; no test instance F1 is claimed.",
+    "Pretraining overlap has not been established.",
+    "This manifest does not change app detector defaults or load the model automatically.",
+    "These weights are not an Iba1, CD68 or MC1 detector."
+  ]
+}
