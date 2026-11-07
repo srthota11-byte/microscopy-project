@@ -11,3 +11,7 @@ Cellpose-SAM worker. Public benchmark scores are separate from lab validation.
 The [target-matched experiments](docs/target-matched-experiments.md) adapt DAPI
 segmentation using CSRefiner labels and benchmark Iba1 counts against ACCT human
 points. The trained DAPI candidate remains experimental and opt-in.
+
+The [ordered Iba1 improvement](docs/iba1-ordered-improvement.md) compares default
+and tuned Cellpose with a point-supervised counting candidate using separate
+training, development and evaluation mice.

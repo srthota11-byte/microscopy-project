@@ -1,0 +1,25 @@
+{
+  "name": "Iba1 point-supervised counting candidate",
+  "state": "experimental_not_promoted",
+  "architecture": "ImageNet-pretrained ResNet18 encoder with multiscale center heatmap head",
+  "weights_relative_to_repository": "results/iba1-improvement-2026-11-06/point-model/point-detector.pt",
+  "weights_sha256": "f3bb9ee34fba109c0c6f76d6868682fb4c178b845d7c55ba7b1baca2cfcb9fdd",
+  "network_source": "scripts/iba1_point_network.py",
+  "input": "single Iba1 grayscale image; no DAPI-adapted weights",
+  "output": "cell-center coordinates and counts, not cell/process boundary masks",
+  "normalization": "full-image percentiles 1/99; repeat to RGB; ImageNet mean/std",
+  "tile_size": 256,
+  "tile_stride": 192,
+  "score_threshold": 0.2,
+  "min_peak_separation_pixels": 6,
+  "selection": "development mouse 462 only; point F1 at 16px before count MAE",
+  "training_mice": ["426", "428", "442"],
+  "evaluation_mice": ["443", "460"],
+  "evaluation_relative_to_repository": "results/iba1-improvement-2026-11-06/report/summary.json",
+  "limitations": [
+    "Three evaluation fields from two mice, with prior baseline results already viewed.",
+    "ACCT processed 10x fluorescence images differ from the lab confocal data.",
+    "Point scores do not validate soma or process boundaries.",
+    "This candidate record does not change the app defaults or integrate inference into the UI."
+  ]
+}
