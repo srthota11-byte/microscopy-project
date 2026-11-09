@@ -344,7 +344,10 @@ def render_multichannel():
             "position": _axis("Position", info.sizes["P"]),
         }
         preset_name = st.selectbox(
-            "Panel preset", ["lab-provisional", "tau-template", "glia-template"], key="mc_preset"
+            "Panel preset",
+            ["lab-provisional", "tau-template", "glia-template", "at8-hcar2"],
+            format_func=lambda name: "AT8 + HCAR2" if name == "at8-hcar2" else name,
+            key="mc_preset",
         )
         preset = load_panel(PROJECT / "configs" / "panels" / f"{preset_name}.json")
         uploaded_panel = st.file_uploader(
@@ -353,6 +356,12 @@ def render_multichannel():
         if uploaded_panel is not None:
             preset = PanelConfig.model_validate_json(uploaded_panel.getvalue())
         panel, settings = _settings_editor(info, preset)
+        if any(marker.name.casefold() in {"at8", "hcar2"} for marker in panel.markers):
+            st.caption(
+                "Assign mouse anti-AT8 and rabbit anti-HCAR2 using your acquisition notes. "
+                "Signal area and intensity are exploratory. The overlays use image thresholds "
+                "and region counts describe connected signal."
+            )
         if not panel.mapping_confirmed:
             st.warning("Provisional channel mapping — confirm marker identities with your mentor.")
         st.caption(

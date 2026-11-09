@@ -131,3 +131,30 @@ these tasks into one undifferentiated training set or claim full-panel accuracy.
 No manual labeling by the user is required for the available tasks. No messages
 were sent to dataset authors, no new model was trained, and lab defaults were
 not changed during this search.
+
+## AT8 and HCAR2 source audit, 2026-11-09
+
+The **AT8 + HCAR2** app preset leaves every channel unassigned. AT8 and HCAR2
+use the existing regional signal and intensity workflow. Signal regions are
+connected components of a thresholded plane. If Iba1 is assigned and selected
+as the compartment, the export can include the fraction of each target's
+thresholded area inside the Iba1 mask.
+
+| Target | Source checked | Use in this project |
+| --- | --- | --- |
+| AT8 | [Ni et al. mouse tauopathy fluorescence archive](https://zenodo.org/records/3518986), CC BY 4.0 | The `tau ocn staining.zip` directory contains 11 Leica acquisitions and no separate reference files. The hippocampal AT8 series is named for AT8-Cy3 and its metadata names Cy3. Use as unlabeled input. Another member with AT8 in its filename lists DAPI, Alexa 488 and Alexa 647 in the sequential acquisition settings. Its marker mapping needs clarification. |
+| AT8 | [rTKhomo mouse tauopathy study](https://academic.oup.com/braincomms/article/6/5/fcae326/7762130) | Two experts marked AT8-positive pixels in fluorescence subvolumes from three mice. The study's availability statement directs readers to request the underlying data. These paired images and labels are the closest source identified for supervised AT8 training. |
+| AT8 | [BioImage Archive S-BIAD1165](https://www.ebi.ac.uk/biostudies/bioimages/studies/S-BIAD1165) | Annotated human postmortem whole-slide material. Keep separate from mouse fluorescence training. |
+| HCAR2 | [Rabbit anti-HCAR2 mouse-brain immunofluorescence study](https://cdn.imrpress.com/journal/FBL/30/7/10.31083/FBL39311/381e3161f0e04c77fdca2dfffb49dff4.pdf) | The authors used rabbit AHR-012. The public accession covers sequencing. The other data are available by request, and pixel-level labels were not verified. |
+| HCAR2 | [5xFAD HCAR2 study](https://pmc.ncbi.nlm.nih.gov/articles/PMC10161396/) and [mouse hippocampal HCAR2 study](https://pmc.ncbi.nlm.nih.gov/articles/PMC12954166/) | The mouse HCAR2 channels use an mRFP reporter and RNA probes, respectively. Keep these assays separate from rabbit antibody protein fluorescence. |
+
+Training remains pending for both targets. Admit a source when native fluorescence
+and aligned existing labels are available, the assay and acquisition are
+documented, and the files can be grouped by animal for later evaluation.
+
+For a local app example, `results/at8-public-source-2026-11-09/` contains the
+19-plane OME-TIFF export of Ni et al.'s `#198_hippo_20x` Leica series. Select
+channel 1 for AT8. The archive filename associates AT8 with Cy3, and Cy3 is
+second in the sequence metadata. The OME-TIFF retains the original intensity
+arrays and XY/Z spacing. Its adjacent JSON records attribution, the source
+archive member, channel evidence, and both SHA-256 hashes.

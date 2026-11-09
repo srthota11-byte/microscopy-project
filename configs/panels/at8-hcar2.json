@@ -1,0 +1,10 @@
+{
+  "name": "AT8 and HCAR2 fluorescence",
+  "mapping_confirmed": false,
+  "markers": [
+    {"name": "DAPI", "channel": null, "roles": ["nuclei"]},
+    {"name": "Iba1", "channel": null, "roles": ["cell_signal"]},
+    {"name": "AT8", "channel": null, "roles": ["regional", "intensity"]},
+    {"name": "HCAR2", "channel": null, "roles": ["regional", "intensity"]}
+  ]
+}
