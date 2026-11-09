@@ -23,7 +23,7 @@
     "Same-section public validation is not independent-mouse or lab confocal validation.",
     "Official test reference masks are binary; no test instance F1 is claimed.",
     "Pretraining overlap has not been established.",
-    "This manifest does not change app detector defaults or load the model automatically.",
+    "The lab app offers this model in its opt-in trained comparison.",
     "These weights are not an Iba1, CD68 or MC1 detector."
   ]
 }

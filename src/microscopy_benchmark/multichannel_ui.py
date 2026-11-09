@@ -26,6 +26,7 @@ from microscopy_benchmark.panels import (
     load_panel,
     request_fingerprint,
 )
+from microscopy_benchmark.trained_candidates import build_trained_comparison, run_trained_candidates
 from microscopy_benchmark.volume_io import inspect_volume, read_plane, read_projection
 
 PROJECT = Path(__file__).resolve().parents[2]
@@ -309,6 +310,7 @@ def render_multichannel():
             st.session_state["mc_paths"] = [str(path) for path in paths]
             st.session_state.pop("mc_result", None)
             st.session_state.pop("mc_bundle", None)
+            st.session_state.pop("mc_trained_result", None)
         except (OSError, ValueError, RuntimeError) as error:
             st.error(f"Cannot open files: {error}")
             return
@@ -460,6 +462,66 @@ def render_multichannel():
                         rgb = np.repeat(native[..., None], 3, axis=2)
                         rgb[find_boundaries(comparison[key]["masks"][name])] = (1, 0, 1)
                         column.image(rgb, caption=key, width="stretch")
+        with st.expander("Trained DAPI and Iba1 comparison (experimental)"):
+            st.caption(
+                "Compares the original defaults with the trained models on the full selected "
+                "Z plane. The comparison uses a fixed display contrast."
+            )
+            st.info(
+                "DAPI outlines show predicted nuclei. Iba1 rings mark predicted cell centers. "
+                "The original Iba1 view shows stained regions. Lab accuracy is still unknown."
+            )
+            roles = {"DAPI": "nuclei", "Iba1": "cell_signal"}
+            markers = {
+                m.name: m for m in assigned if m.name in roles and roles[m.name] in m.roles
+            }
+            ready = (
+                panel.mapping_confirmed and set(markers) == set(roles)
+                and "nuclei" not in markers["Iba1"].roles
+            )
+            confirmed = False
+            if ready:
+                comparison_panel = panel.model_copy(update={"markers": tuple(markers.values())})
+                defaults = AnalysisSettings()
+                mapping = request_fingerprint(
+                    path, {"series": series, "position": selection["position"]},
+                    comparison_panel, defaults,
+                )
+                comparison_key = request_fingerprint(path, selection, comparison_panel, defaults)
+                confirmed = st.checkbox(
+                    f"Use DAPI channel {markers['DAPI'].channel} and Iba1 channel "
+                    f"{markers['Iba1'].channel} for this image",
+                    key=f"mc_trained_mapping_{mapping}",
+                )
+            else:
+                st.caption("Confirm DAPI as nuclei and Iba1 as cell signal in the marker panel.")
+            if st.button(
+                "Compare trained models on this plane", key="mc_trained", disabled=not confirmed
+            ):
+                st.session_state.pop("mc_trained_result", None)
+                with st.spinner("Running the two local models…"):
+                    try:
+                        native = {name: channels[name] for name in markers}
+                        predictions, provenance = run_trained_candidates(PROJECT, native)
+                        trained = build_trained_comparison(
+                            native, comparison_panel, predictions, provenance,
+                            path, selection, info, revision,
+                        )
+                        st.session_state["mc_trained_result"] = trained | {
+                            "fingerprint": comparison_key
+                        }
+                    except (OSError, ValueError, RuntimeError, KeyError) as error:
+                        st.error(f"Cannot compare trained models: {error}")
+            trained = st.session_state.get("mc_trained_result")
+            if confirmed and trained and trained["fingerprint"] == comparison_key:
+                for views in trained["panels"].values():
+                    for column, (caption, png) in zip(st.columns(3), views.items(), strict=True):
+                        column.image(png, caption=caption, width="stretch")
+                st.download_button(
+                    "Download trained comparison ZIP", trained["bundle"],
+                    file_name=f"{path.stem}-z{selection['z']}-trained-comparison.zip",
+                    mime="application/zip", key="mc_trained_zip",
+                )
         stored = st.session_state.get("mc_result")
         if stored:
             if stored["fingerprint"] != fingerprint:

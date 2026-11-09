@@ -1,4 +1,6 @@
+import io
 import json
+from zipfile import ZipFile
 
 import numpy as np
 import tifffile
@@ -72,3 +74,55 @@ def test_legacy_modes_remain_available():
     assert "Upload" in app.radio[0].options
     assert "Frozen results" in app.radio[0].options
     assert "Multichannel confocal" in app.radio[0].options
+
+
+def test_trained_comparison_is_opt_in_and_clears_on_plane_change(tmp_path, monkeypatch):
+    import microscopy_benchmark.multichannel_ui as ui
+
+    path = tmp_path / "example.ome.tif"
+    data = np.zeros((3, 4, 32, 32), dtype=np.uint16)
+    data[:, :, 10:20, 10:20] = np.arange(1, 13).reshape(3, 4, 1, 1) * 100
+    tifffile.imwrite(path, data, photometric="minisblack", metadata={"axes": "ZCYX"})
+    second = tmp_path / "second.ome.tif"
+    second.write_bytes(path.read_bytes())
+    calls = []
+
+    def predict(project, channels):
+        calls.append(channels)
+        return {
+            "DAPI": (channels["DAPI"] > 0).astype(np.int32),
+            "Iba1": np.array([[15, 15]], dtype=float),
+        }, {"models": {}}
+
+    monkeypatch.setattr(ui, "run_trained_candidates", predict)
+    app = _app().run()
+    app.text_area(key="mc_paths_text").set_value(f"{path}\n{second}")
+    app.button(key="mc_open").click().run()
+    assert not calls
+    assert app.button(key="mc_trained").disabled
+    next(w for w in app.checkbox if w.label.startswith("Use DAPI channel")).check().run()
+    app.multiselect(key="mc_roles_1").select("nuclei").run()
+    assert app.button(key="mc_trained").disabled
+    app.multiselect(key="mc_roles_1").unselect("nuclei").run()
+    next(w for w in app.checkbox if w.label.startswith("Use DAPI channel")).check().run()
+    app.radio(key="mc_preview_mode").set_value("Maximum projection (display only)").run()
+    app.button(key="mc_project").click().run()
+    app.button(key="mc_trained").click().run()
+    assert not app.exception
+    assert set(calls[0]) == {"DAPI", "Iba1"}
+    np.testing.assert_array_equal(calls[0]["DAPI"], data[1, 0])
+    np.testing.assert_array_equal(calls[0]["Iba1"], data[1, 1])
+    assert app.session_state["mc_trained_result"]["report"]["counts"]["iba1_centers"] == 1
+    with ZipFile(io.BytesIO(app.session_state["mc_trained_result"]["bundle"])) as archive:
+        report = json.loads(archive.read("comparison.json"))
+        assert len(report["source_sha256"]) == 64
+        assert archive.read("iba1-centers.csv") == b"x,y\n15,15\n"
+    assert "mc_result" not in app.session_state
+    app.slider(key="mc_z").set_value(0).run()
+    assert not any(
+        button.label == "Download trained comparison ZIP"
+        for button in app.get("download_button")
+    )
+    app.selectbox(key="mc_active").select(str(second)).run()
+    assert app.button(key="mc_trained").disabled
+    assert len(calls) == 1

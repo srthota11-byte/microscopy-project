@@ -59,11 +59,11 @@ def center_target(points_xy: np.ndarray, shape: tuple[int, int], sigma: float = 
     return result
 
 
-def heatmap_points(heatmap: np.ndarray, threshold: float) -> np.ndarray:
+def heatmap_points(heatmap: np.ndarray, threshold: float, *, min_distance: int = 6) -> np.ndarray:
     heatmap = np.asarray(heatmap)
     if heatmap.ndim != 2 or not np.isfinite(heatmap).all() or not 0 < threshold < 1:
         raise ValueError("requires finite 2D scores and threshold between zero and one")
-    return peak_local_max(heatmap, min_distance=6, threshold_abs=threshold,
+    return peak_local_max(heatmap, min_distance=min_distance, threshold_abs=threshold,
                           exclude_border=False)[:, ::-1].astype(float)
 
 

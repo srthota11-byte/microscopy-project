@@ -75,20 +75,20 @@ def tile_starts(length, size=256, stride=192):
 
 
 @torch.no_grad()
-def tiled_scores(model, image, device):
+def tiled_scores(model, image, device, *, size=256, stride=192):
     model.eval()
     gray = normalize_gray(image)
     height, width = gray.shape
-    padded = np.pad(gray, ((0, max(0, 256 - height)), (0, max(0, 256 - width))), mode="edge")
+    padded = np.pad(gray, ((0, max(0, size - height)), (0, max(0, size - width))), mode="edge")
     accumulated = np.zeros(padded.shape, "float32")
     weights = np.zeros(padded.shape, "float32")
-    window = np.maximum(np.outer(np.hanning(256), np.hanning(256)), .05).astype("float32")
-    for y in tile_starts(padded.shape[0]):
-        for x in tile_starts(padded.shape[1]):
-            crop = padded[y:y + 256, x:x + 256]
+    window = np.maximum(np.outer(np.hanning(size), np.hanning(size)), .05).astype("float32")
+    for y in tile_starts(padded.shape[0], size, stride):
+        for x in tile_starts(padded.shape[1], size, stride):
+            crop = padded[y:y + size, x:x + size]
             scores = model(rgb_tensor(crop, device)).sigmoid()[0, 0].cpu().numpy()
-            accumulated[y:y + 256, x:x + 256] += scores * window
-            weights[y:y + 256, x:x + 256] += window
+            accumulated[y:y + size, x:x + size] += scores * window
+            weights[y:y + size, x:x + size] += window
     if np.any(weights == 0):
         raise RuntimeError("uncovered inference pixels")
     return (accumulated / weights)[:height, :width]

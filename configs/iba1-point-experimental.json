@@ -20,6 +20,6 @@
     "Three evaluation fields from two mice, with prior baseline results already viewed.",
     "ACCT processed 10x fluorescence images differ from the lab confocal data.",
     "Point scores do not validate soma or process boundaries.",
-    "This candidate record does not change the app defaults or integrate inference into the UI."
+    "The lab app offers this model in its opt-in trained comparison."
   ]
 }
