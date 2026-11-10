@@ -158,3 +158,39 @@ channel 1 for AT8. The archive filename associates AT8 with Cy3, and Cy3 is
 second in the sequence metadata. The OME-TIFF retains the original intensity
 arrays and XY/Z spacing. Its adjacent JSON records attribution, the source
 archive member, channel evidence, and both SHA-256 hashes.
+
+### Expanded public search
+
+I checked GitHub repository trees, BioImage Archive file manifests, Zenodo,
+Figshare, Dryad, Mendeley Data, OSF, DataCite, and paper supplements. Searches
+included AT8, phospho-tau and tauopathy, and HCAR2 aliases GPR109A, HCA2 and
+PUMA-G. Repository metadata and search results are retained locally under
+`results/at8-hcar2-source-audit-2026-11-09/`.
+
+| Source | Files found | Training decision |
+| --- | --- | --- |
+| [Smith, Adsit and Cekada](https://data.mendeley.com/datasets/5fxnnjn8vk/1) | 26 mouse-brain OME-TIFFs in Tau Quantification Images, with 13 specimen prefixes. All 26 downloaded, matched their published SHA-256, and decoded. None has embedded OME ROIs. | Additional unlabeled mouse AT8 data. Keep specimens grouped by prefix. |
+| [Croteau and Fernandez Navarro et al.](https://data.mendeley.com/datasets/myby6tfnh7/1) | The IF folders include AT8/TTR Zeiss CZI files for Tau22, wild-type and TauKO mice. Some filenames explicitly identify maximum projections. | Additional unlabeled images and genotype information. Genotype is image-level metadata. Keep projections separate from native planes. |
+| [BioImage Archive S-BIAD4076](https://www.ebi.ac.uk/biostudies/bioimages/studies/S-BIAD4076) | The mouse manifest lists 60 AT8-named TIFF acquisitions from a human-neuron xenograft study. The listed files are images. The described manual staging is for alpha-synuclein. | Unlabeled fluorescence from a different tissue model. |
+| [BioImage Archive S-BIAD479](https://www.ebi.ac.uk/biostudies/bioimages/studies/S-BIAD479) | Figure 4 Imaris volumes from human cortex list raw AT8 and masked AT8 channels in the same files. The published methods describe author-trained pixel classification. The paper shows mouse AT8 in a figure supplement, but the archive's file manifest did not identify mouse AT8 channels. | Related-domain weak supervision. Keep separate from mouse training and independent evaluation. |
+| [BioImage Archive S-BIAD676](https://www.ebi.ac.uk/biostudies/bioimages/studies/S-BIAD676) | The file list pairs raw AT8 HDF5 volumes and Ilastik object-identity HDF5 volumes for human donors 2131, 2302 and 2399. The deposit is CC0. | Related-domain training candidate. Check matching axes and coordinate transforms before extracting pairs. |
+| [BioImage Archive S-BIAD1251](https://www.ebi.ac.uk/biostudies/bioimages/studies/S-BIAD1251) | Mouse longitudinal imaging uses the HS-84 tangle dye. Listed AT8 volumes are human. | Keep the mouse tangle dye and antibody datasets separate. |
+| [Wong and Keiser, OSF xntd6](https://osf.io/xntd6/) | The public project links plate ZIPs. The paper reports real AT8 fluorescence in fixed cultured cells and uses it as a channel-prediction target. | Cell-culture fluorescence, without verified segmentation labels for this task. |
+| [rTKhomo Tau-analysis GitHub](https://github.com/OrganismalSystemsBiology/Tau-analysis) | The tree contains extraction notebooks, tables of automatically detected deposits, and an anatomical atlas. The paper's two experts' voxel labels and matching AT8 image volumes are available by request. | Closest existing mouse AT8 reference. Request the image/label pairs and animal IDs together. |
+| [PS19 probability maps](https://zenodo.org/records/7942188) | The record is restricted. The paper describes registered maps for a pS422 nanobody and makes the underlying data available by request. | Different antibody target and no verified public paired native images. |
+| [HCAR2 corticosterone study](https://www.imrpress.com/journal/FBL/30/7/10.31083/FBL39311) and [GPR109A MPTP study](https://doi.org/10.1016/j.brainresbull.2025.111595) | Both report mouse-brain protein immunofluorescence. The first identifies rabbit AHR-012 and lists public sequencing. Both direct readers to request other data. | Closest HCAR2 brain image leads. Existing masks or ROIs still need confirmation. |
+| [HCAR2 spinal cord study](https://pmc.ncbi.nlm.nih.gov/articles/PMC13135113/) | Confocal mouse spinal-cord protein images are shown in the paper. Public deposits are RNA data. The underlying study data are available by request. | Secondary lead with different anatomy. |
+
+The expanded search verified downloadable mouse AT8 inputs and related-domain
+human AT8 supervision. It did not establish a public matched mouse
+image/annotation set for AT8 or a public labeled rabbit anti-HCAR2
+mouse-brain set. The mouse AT8 download and per-file audit are in
+`results/at8-hcar2-source-audit-2026-11-09/adsit-at8/manifest.json`.
+
+I read the AT8 and mask channels of S-BIAD479's `Figure4Analysis/8 analysis.ims`
+directly from the public file. A 3 × 128 × 128 crop from identical coordinates
+contained 1,573 positive mask voxels and exactly two mask values, 0 and 1.
+The paired crop and the range-read audit are in
+`results/at8-hcar2-source-audit-2026-11-09/`. This verifies one example of
+available human supervision. It does not verify all archive volumes or
+establish donor-independent splits.
