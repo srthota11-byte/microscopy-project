@@ -24,11 +24,12 @@ cell-center detection on public reference data.
 | --- | --- |
 | **DAPI** | Fine-tuning on CSRefiner increased same-section validation instance F1 from 0.761 to 0.835 and official test foreground Dice from 0.846 to 0.865. |
 | **Iba1** | The point-supervised detector reached 0.829 point F1 on three ACCT evaluation fields from two mice, compared with 0.595 for default Cellpose and 0.718 for tuned Cellpose. The score uses a 16-pixel match radius. |
-| **AT8** | Public mouse fluorescence images and a human confocal dataset with author-generated masks were identified. Mouse training and evaluation still need matched reference labels. |
+| **AT8** | An experimental model trained on human fluorescence missed all labeled signal in 3 of 12 positive patches from a reserved donor. The mouse overlays are exploratory. |
 | **HCAR2** | The app can measure assigned HCAR2 signal. The source audit did not verify a downloadable set of rabbit anti-HCAR2 mouse-brain fluorescence images with matching labels. |
 
 Lab detection accuracy remains unverified. The Iba1 model estimates centers
-on individual planes. AT8 and HCAR2 model training is pending.
+on individual planes. Supervised training for mouse-brain AT8 and HCAR2
+requires images paired with existing reference labels.
 
 ## Run locally
 
@@ -50,6 +51,8 @@ stored separately.
 
 ## Project notes
 
+- [Project roadmap](docs/roadmap.md)
+- [Experimental AT8 pretraining and mouse overlay review](docs/at8-pretraining.md)
 - [Local app and export workflow](docs/multichannel-interface.md)
 - [Public brain fluorescence benchmark](docs/public-brain-benchmark.md)
 - [DAPI adaptation and target-matched experiments](docs/target-matched-experiments.md)
