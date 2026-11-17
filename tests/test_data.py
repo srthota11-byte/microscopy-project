@@ -159,6 +159,18 @@ def test_safe_extract_zip_rejects_unexpected_top_level_layout(tmp_path: Path) ->
         safe_extract_zip(archive, tmp_path / "extracted")
 
 
+def test_safe_extract_zip_ignores_bbbc039_macos_metadata(tmp_path: Path) -> None:
+    archive = tmp_path / "images.zip"
+    _write_zip(archive, {
+        "images/sample.tif": b"image-bytes",
+        "__MACOSX/": b"",
+        "__MACOSX/images/._sample.tif": b"sidecar",
+    })
+    destination = tmp_path / "extracted"
+    assert safe_extract_zip(archive, destination) == [destination / "images/sample.tif"]
+    assert not (destination / "__MACOSX").exists()
+
+
 def _write_dataset(root: Path) -> None:
     (root / "images").mkdir(parents=True)
     (root / "masks").mkdir()
@@ -166,7 +178,7 @@ def _write_dataset(root: Path) -> None:
     for index, image_id in enumerate(("train_a", "val_b", "test_c"), start=1):
         image = np.full((3, 4), index * 100, dtype=np.uint16)
         mask = np.zeros((3, 4, 3), dtype=np.uint8)
-        mask[0, :index, index - 1] = 100
+        mask[0, :index, 0] = 100
         tifffile.imwrite(root / "images" / f"{image_id}.tif", image)
         Image.fromarray(mask, mode="RGB").save(root / "masks" / f"{image_id}.png")
     (root / "metadata" / "train.txt").write_text("train_a\n", encoding="utf-8")
@@ -221,14 +233,14 @@ def test_build_manifest_rejects_shape_mismatch(tmp_path: Path) -> None:
         build_bbbc039_manifest(tmp_path)
 
 
-def test_build_manifest_rejects_empty_reference_mask(tmp_path: Path) -> None:
+def test_build_manifest_keeps_empty_reference_mask(tmp_path: Path) -> None:
     _write_dataset(tmp_path)
     Image.fromarray(np.zeros((3, 4, 3), dtype=np.uint8), mode="RGB").save(
         tmp_path / "masks" / "train_a.png"
     )
 
-    with pytest.raises(ValueError, match="no reference instances.*train_a"):
-        build_bbbc039_manifest(tmp_path)
+    rows = build_bbbc039_manifest(tmp_path)
+    assert next(row for row in rows if row["image_id"] == "train_a")["reference_count"] == 0
 
 
 def test_data_sources_config_lists_only_official_bbbc039_archives() -> None:
@@ -249,7 +261,10 @@ def test_data_sources_config_lists_only_official_bbbc039_archives() -> None:
         "https://data.broadinstitute.org/bbbc/BBBC039/masks.zip",
         "https://data.broadinstitute.org/bbbc/BBBC039/metadata.zip",
     ]
-    assert all(artifact["expected_sha256"] == "" for artifact in config["artifacts"])
+    for artifact in config["artifacts"]:
+        checksum = artifact["expected_sha256"]
+        assert len(checksum) == 64
+        assert bytes.fromhex(checksum)
 
 
 def test_prepare_bbbc039_requires_review_before_accepting_first_hashes(

@@ -92,15 +92,14 @@ def test_load_image_rejects_jpeg_for_benchmark(tmp_path: Path) -> None:
         load_image(path, benchmark=True)
 
 
-def test_decode_bbbc039_mask_assigns_lexicographic_consecutive_ids(tmp_path: Path) -> None:
+def test_decode_bbbc039_mask_separates_reused_colors_and_touching_instances(tmp_path: Path) -> None:
     black = (0, 0, 0)
     red = (200, 0, 0)
-    green = (0, 150, 0)
-    blue = (0, 0, 100)
+    other = (150, 0, 0)
     colors = np.array(
         [
-            [black, red, red, green],
-            [blue, red, black, green],
+            [black, red, red, other, black, red],
+            [black, red, black, other, black, red],
         ],
         dtype=np.uint8,
     )
@@ -109,7 +108,7 @@ def test_decode_bbbc039_mask_assigns_lexicographic_consecutive_ids(tmp_path: Pat
 
     labels = decode_bbbc039_mask(path)
 
-    expected = np.array([[0, 3, 3, 2], [1, 3, 0, 2]], dtype=np.int32)
+    expected = np.array([[0, 1, 1, 2, 0, 3], [0, 1, 0, 2, 0, 3]], dtype=np.int32)
     np.testing.assert_array_equal(labels, expected)
     assert labels.dtype == np.int32
 

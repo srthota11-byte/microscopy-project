@@ -2,7 +2,12 @@
 
 BBBC039v1 is retrieved only from the Broad Bioimage Benchmark Collection. The three authoritative artifacts are `images.zip`, `masks.zip`, and `metadata.zip`; the source page identifies the dataset as CC0.
 
-The first successful retrieval records URL, byte size, and observed SHA-256 values without treating them as accepted. A human must review that evidence and rerun preparation with `--accept-observed-hashes`. Later runs require the accepted hashes and refuse to overwrite different bytes.
+The three official archive SHA-256 values are pinned in
+`configs/data_sources.toml`. The downloader validates archive integrity and
+records its URL, byte size, and hash. A custom source configuration with
+unpinned hashes still uses the review and `--accept-observed-hashes` workflow.
+Preparation skips `__MACOSX` sidecars and retains valid empty reference masks.
+See the [CPU benchmark](bbbc039-baseline.md) for the evaluated split and decoder.
 
 Downloaded archives, extracted data, and generated manifests live under `data/` and are excluded from Git.
 

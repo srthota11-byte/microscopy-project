@@ -130,12 +130,14 @@ def safe_extract_zip(archive: Path, destination: Path) -> list[Path]:
                 member_path = PurePosixPath(normalized_name)
                 if member_path.is_absolute() or ".." in member_path.parts:
                     raise ValueError(f"ZIP path traversal rejected: {member.filename}")
+                if _is_zip_symlink(member):
+                    raise ValueError(f"ZIP symbolic link rejected: {member.filename}")
+                if member_path.parts[:1] == ("__MACOSX",):
+                    continue
                 if not member_path.parts or member_path.parts[0] != expected_root:
                     raise ValueError(
                         f"expected top-level directory '{expected_root}', got {member.filename!r}"
                     )
-                if _is_zip_symlink(member):
-                    raise ValueError(f"ZIP symbolic link rejected: {member.filename}")
                 target = temporary.joinpath(*member_path.parts)
                 if member.is_dir():
                     target.mkdir(parents=True, exist_ok=True)
@@ -176,8 +178,6 @@ def build_bbbc039_manifest(root: Path) -> list[dict[str, object]]:
         labels = decode_bbbc039_mask(mask_path)
         validate_image_mask_pair(loaded.array, labels)
         reference_count = int(np.unique(labels[labels > 0]).size)
-        if reference_count == 0:
-            raise ValueError(f"no reference instances found for {image_id}")
         rows.append(
             {
                 "image_id": image_id,

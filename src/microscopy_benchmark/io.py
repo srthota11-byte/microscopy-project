@@ -10,6 +10,7 @@ from pathlib import Path
 import numpy as np
 import tifffile
 from PIL import Image
+from skimage.measure import label
 
 _TIFF_SUFFIXES = {".tif", ".tiff"}
 _PNG_SUFFIXES = {".png"}
@@ -64,19 +65,14 @@ def load_image(
 
 
 def decode_bbbc039_mask(path: Path) -> np.ndarray:
-    """Decode BBBC039 RGB colors into deterministic consecutive instance IDs."""
+    """Label connected components of equal first-channel value as in the BBBC039 example."""
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(path)
     with Image.open(path) as image:
         colors = np.asarray(image.convert("RGB"), dtype=np.uint8)
 
-    flat_colors = colors.reshape(-1, 3)
-    unique_colors, inverse = np.unique(flat_colors, axis=0, return_inverse=True)
-    foreground = np.any(unique_colors != 0, axis=1)
-    color_labels = np.zeros(len(unique_colors), dtype=np.int32)
-    color_labels[foreground] = np.arange(1, int(foreground.sum()) + 1, dtype=np.int32)
-    return color_labels[inverse].reshape(colors.shape[:2])
+    return label(colors[..., 0], background=0, connectivity=2).astype(np.int32, copy=False)
 
 
 def validate_image_mask_pair(image: np.ndarray, mask: np.ndarray) -> None:
