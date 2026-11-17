@@ -102,3 +102,6 @@ using the data.
 
 Exports and reports retain local paths and researcher-supplied specimen
 metadata. Review those fields before sharing.
+
+Use the [local experiment registry](experiment-registry.md) to persist an
+import and revisit its measurements without loading the run folders again.

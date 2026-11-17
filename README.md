@@ -135,6 +135,7 @@ outside Git.
 
 - [BBBC039 CPU nucleus segmentation benchmark](docs/bbbc039-baseline.md)
 - [Batch Analytics and specimen reporting](docs/batch-analytics.md)
+- [Local SQLite experiment registry](docs/experiment-registry.md)
 - [Project roadmap](docs/roadmap.md)
 - [Experimental AT8 pretraining and mouse overlay review](docs/at8-pretraining.md)
 - [Local app and export workflow](docs/multichannel-interface.md)

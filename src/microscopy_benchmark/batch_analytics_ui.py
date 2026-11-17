@@ -10,6 +10,7 @@ from microscopy_benchmark.batch_analytics import (
     load_batch,
     summarize_specimens,
 )
+from microscopy_benchmark.experiment_registry_ui import render_registry
 from microscopy_benchmark.multichannel_ui import local_path
 
 
@@ -33,6 +34,8 @@ def render_batch_analytics():
         except (OSError, ValueError) as error:
             st.error(f"Could not import batch. {error}")
     batch = st.session_state.get("ba_batch")
+    with st.expander("Experiment registry"):
+        render_registry(batch)
     if batch is None:
         return
 
