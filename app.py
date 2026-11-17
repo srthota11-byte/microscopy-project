@@ -17,12 +17,22 @@ from microscopy_benchmark.visualization import render_overlay
 st.set_page_config(page_title="LabLens", layout="wide")
 st.title("LabLens")
 st.caption("Research use only; not for clinical diagnosis.")
-mode = st.radio("Source", ["Multichannel confocal", "Upload", "Prepared dataset", "Frozen results"])
+mode = st.radio(
+    "Source",
+    ["Multichannel confocal", "Batch Analytics", "Upload", "Prepared dataset", "Frozen results"],
+    key="source_mode",
+)
 
 if mode == "Multichannel confocal":
     from microscopy_benchmark.multichannel_ui import render_multichannel
 
     render_multichannel()
+    st.stop()
+
+if mode == "Batch Analytics":
+    from microscopy_benchmark.batch_analytics_ui import render_batch_analytics
+
+    render_batch_analytics()
     st.stop()
 
 
