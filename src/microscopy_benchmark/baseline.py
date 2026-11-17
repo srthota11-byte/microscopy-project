@@ -55,14 +55,22 @@ def segment_baseline(image: np.ndarray, config: BaselineConfig) -> np.ndarray:
         min_distance=config.marker_min_distance,
         exclude_border=False,
     )
-    markers = np.zeros(source.shape, dtype=np.int32)
+    components, component_count = ndi.label(foreground)
     if peak_coordinates.size:
-        markers[tuple(peak_coordinates.T)] = np.arange(
-            1, len(peak_coordinates) + 1, dtype=np.int32
-        )
+        peak_pixels = tuple(peak_coordinates.T)
+        peak_count = len(peak_coordinates)
+        markers = np.zeros(source.shape, dtype=np.int32)
+        markers[peak_pixels] = np.arange(1, peak_count + 1, dtype=np.int32)
+
+        unseeded = np.ones(component_count + 1, dtype=bool)
+        unseeded[0] = False
+        unseeded[components[peak_pixels]] = False
+        if unseeded.any():
+            # Extend the connected-component fallback without changing the existing peaks.
+            fallback = unseeded[components]
+            markers[fallback] = peak_count + components[fallback]
     else:
-        markers, _ = ndi.label(foreground)
-        markers = markers.astype(np.int32, copy=False)
+        markers = components.astype(np.int32, copy=False)
 
     labels = watershed(-distance, markers=markers, mask=foreground)
     consecutive, _, _ = relabel_sequential(labels)
