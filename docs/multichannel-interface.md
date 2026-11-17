@@ -34,6 +34,12 @@ of the Windows-backed virtual environment; restart the server after code edits.
    all opened files using a fixed-index or per-file middle-plane policy. Check
    the run's `status.json` for complete, partial or failed file results.
 
+Selected-plane analysis reads and hashes a temporary local copy, which requires
+free disk space for one source file during analysis. Use a self-contained
+OME-TIFF for analysis. Exports reuse the saved
+result and its original checksum. If the source bytes change or the file becomes
+unavailable, analyze the source again before exporting.
+
 Nuclei use classical watershed by default. To use StarDist, launch with
 `uv run --locked --extra stardist microscopy-benchmark app`. Select it and
 explicitly click Load/download before analysis. No model download occurs during

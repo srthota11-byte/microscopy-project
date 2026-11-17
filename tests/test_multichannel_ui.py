@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import os
 from zipfile import ZipFile
 
 import numpy as np
@@ -143,6 +144,52 @@ def test_legacy_modes_remain_available():
     assert "Upload" in app.radio[0].options
     assert "Frozen results" in app.radio[0].options
     assert "Multichannel confocal" in app.radio[0].options
+
+
+@pytest.mark.parametrize("action", ["mc_analyze", "mc_compare"])
+def test_selected_plane_checksum_tracks_loaded_bytes(tmp_path, action):
+    source = tmp_path / "source.ome.tif"
+    original = np.zeros((4, 32, 32), dtype=np.uint16)
+    original[:, 4:14, 4:14] = 2000
+    replacement = np.roll(original, 16, axis=-1)
+
+    def write(data):
+        tifffile.imwrite(source, data, photometric="minisblack", metadata={"axes": "CYX"})
+
+    write(original)
+    stat = source.stat()
+    app = _app().run()
+    app.text_area(key="mc_paths_text").set_value(str(source))
+    app.button(key="mc_open").click().run()
+    write(replacement)
+    assert source.stat().st_size == stat.st_size
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    app.button(key=action).click().run()
+    assert not app.error and not app.exception
+    stored = app.session_state["mc_result"]
+    np.testing.assert_array_equal(stored["channels"]["DAPI"], replacement[0])
+    sha = hashlib.sha256(source.read_bytes()).hexdigest()
+    assert stored["source_sha256"] == sha
+
+    app.text_input(key="mc_output").set_value(str(tmp_path / "exports"))
+    app.button(key="mc_export").click().run()
+    assert not app.error and not app.exception
+    with ZipFile(io.BytesIO(app.session_state["mc_bundle"][1])) as archive:
+        assert json.loads(archive.read("image-0000/input.json"))["sha256"] == sha
+
+    write(original)
+    assert source.stat().st_size == stat.st_size
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    app.button(key="mc_export").click().run()
+    assert not app.exception
+    assert any("Source image changed since analysis" in error.value for error in app.error)
+    assert "mc_bundle" not in app.session_state
+
+    source.unlink()
+    app.run()
+    assert not app.exception
+    assert any("unavailable" in error.value for error in app.error)
+    assert not any(b.label == "Download result ZIP" for b in app.get("download_button"))
 
 
 def test_trained_comparison_is_opt_in_and_clears_on_plane_change(tmp_path, monkeypatch):

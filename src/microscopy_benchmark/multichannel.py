@@ -5,12 +5,15 @@ from __future__ import annotations
 import hashlib
 import importlib.metadata
 import io
+import shutil
 import sys
+import tempfile
 import uuid
 import zipfile
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from pathlib import Path
 from time import perf_counter
+from xml.etree import ElementTree as ET
 
 import matplotlib
 
@@ -47,6 +50,55 @@ def bundle_run(run_path: Path) -> bytes:
             if path.is_file() and not path.is_symlink():
                 archive.write(path, path.relative_to(root).as_posix())
     return buffer.getvalue()
+
+
+def verify_source_sha256(path, expected):
+    """Refuse to attach a result to source bytes other than those analyzed."""
+    try:
+        current = _sha256(path)
+    except OSError as error:
+        raise ValueError(f"Source image is unavailable: {error}") from error
+    if current != expected:
+        raise ValueError("Source image changed since analysis. Analyze the plane again.")
+
+
+def _require_self_contained_tiff(path):
+    if path.suffix.lower() not in {".tif", ".tiff"}:
+        return
+    with tifffile.TiffFile(path) as reader:
+        metadata = reader.ome_metadata
+    if not metadata:
+        return
+    ome = ET.fromstring(metadata)
+    root_uuid = ome.get("UUID")
+    for reference in ome.findall(".//{*}TiffData/{*}UUID"):
+        local = (
+            reference.text == root_uuid if root_uuid is not None
+            else reference.get("FileName", "").lower() == path.name.lower()
+        )
+        if not local:
+            raise ValueError("Selected-plane analysis requires a self-contained OME-TIFF.")
+    if ome.find("{*}BinaryOnly") is not None:
+        raise ValueError("Selected-plane analysis requires a self-contained OME-TIFF.")
+
+
+def load_selected_plane(path, panel, selection):
+    """Hash and decode the same private snapshot, bypassing the preview cache."""
+    path = Path(path).resolve()
+    with tempfile.TemporaryDirectory(prefix="lablens-plane-") as directory:
+        snapshot = Path(directory) / path.name
+        with path.open("rb") as source, snapshot.open("xb") as target:
+            shutil.copyfileobj(source, target, length=4 * 1024 * 1024)
+        checksum = _sha256(snapshot)
+        _require_self_contained_tiff(snapshot)
+        info = inspect_volume(snapshot, series=selection["series"])
+        channels = {
+            marker.name: read_plane(snapshot, channel=marker.channel, **selection)
+            for marker in panel.markers
+            if marker.channel is not None
+        }
+        verify_source_sha256(path, checksum)
+    return replace(info, path=path), channels, checksum
 
 
 def _validate_output_root(output_root, sources):
@@ -130,7 +182,8 @@ def _write_plane(case, info, selection, checksum, panel, channels, result):
 
 
 def export_selected_plane(
-    info, selection, panel, settings, output_root, *, channels, result, fingerprint
+    info, selection, panel, settings, output_root, *,
+    channels, result, fingerprint, source_sha256,
 ):
     """Save the displayed result and refuse to export a changed source."""
     start = perf_counter()
@@ -138,18 +191,17 @@ def export_selected_plane(
     root = _validate_output_root(output_root, [source])
 
     def check_source():
+        verify_source_sha256(source, source_sha256)
         if request_fingerprint(source, selection, panel, settings) != fingerprint:
             raise ValueError("Source image or analysis settings changed. Analyze the plane again.")
 
-    check_source()
-    checksum = _sha256(source)
     check_source()
     destination = _start_run(root, panel, settings)
     case = destination / "image-0000"
     item = {"source": str(source), "directory": case.name}
     try:
         case.mkdir()
-        _write_plane(case, info, selection, checksum, panel, channels, result)
+        _write_plane(case, info, selection, source_sha256, panel, channels, result)
         check_source()
     except Exception as error:
         item.update(

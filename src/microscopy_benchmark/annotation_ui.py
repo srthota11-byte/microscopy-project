@@ -10,7 +10,7 @@ import streamlit as st
 from PIL import Image
 
 from microscopy_benchmark.annotation import apply_edit, save_annotation
-from microscopy_benchmark.multichannel import bundle_run
+from microscopy_benchmark.multichannel import bundle_run, verify_source_sha256
 from microscopy_benchmark.panels import display_scale
 
 CANVAS_JS = r"""
@@ -89,7 +89,9 @@ EDITOR = st.components.v2.component(
 )
 
 
-def render_annotation(channels, result, path, selection, panel, settings, fingerprint, project):
+def render_annotation(
+    channels, result, path, selection, panel, settings, fingerprint, project, *, source_sha256
+):
     with st.expander("Correct DAPI / nuclei masks for training", expanded=False):
         nuclei = [m.name for m in panel.markers if "nuclei" in m.roles and m.name in channels]
         if not nuclei:
@@ -108,7 +110,7 @@ def render_annotation(channels, result, path, selection, panel, settings, finger
         )
         initial = result["masks"][marker][y : y + size, x : x + size]
         token = hashlib.sha256(
-            (fingerprint + marker + str((x, y, size))).encode() + initial.tobytes()
+            (fingerprint + source_sha256 + marker + str((x, y, size))).encode() + initial.tobytes()
         ).hexdigest()
         state = st.session_state.get("annotation_draft")
         replace = True
@@ -193,11 +195,10 @@ def render_annotation(channels, result, path, selection, panel, settings, finger
         )
         if st.button("Save reviewed annotation", key="ann_save"):
             try:
-                with Path(path).open("rb") as handle:
-                    source_hash = hashlib.file_digest(handle, "sha256").hexdigest()
+                verify_source_sha256(path, source_sha256)
                 metadata = {
                     "source": str(path),
-                    "source_sha256": source_hash,
+                    "source_sha256": source_sha256,
                     "selection": selection,
                     "marker": marker,
                     "panel": panel.model_dump(mode="json"),

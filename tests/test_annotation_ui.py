@@ -1,4 +1,5 @@
 import json
+from hashlib import sha256
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +19,8 @@ labels=np.zeros((32,32),dtype=np.int32)
 labels[10:20,10:20]=1
 panel=PanelConfig(name="test",markers=[Marker(name="DAPI",channel=0,roles=["nuclei"])])
 render_annotation({{"DAPI":np.zeros((32,32),dtype=np.uint16)}},{{"masks":{{"DAPI":labels}}}},
-    Path({str(path)!r}),{{"z":0}},panel,AnalysisSettings(),"fixed",Path({str(tmp_path)!r}))
+    Path({str(path)!r}),{{"z":0}},panel,AnalysisSettings(),"fixed",Path({str(tmp_path)!r}),
+    source_sha256={sha256(path.read_bytes()).hexdigest()!r})
 """
     app = AppTest.from_string(script, default_timeout=90).run()
     app.button(key="ann_start").click().run()

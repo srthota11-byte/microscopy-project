@@ -15,7 +15,13 @@ import tifffile
 from microscopy_benchmark.config import BaselineConfig
 from microscopy_benchmark.detection import validate_reference
 from microscopy_benchmark.measurements import analyze_plane
-from microscopy_benchmark.multichannel import bundle_run, export_selected_plane, run_multichannel
+from microscopy_benchmark.multichannel import (
+    bundle_run,
+    export_selected_plane,
+    load_selected_plane,
+    run_multichannel,
+    verify_source_sha256,
+)
 from microscopy_benchmark.panels import (
     AnalysisSettings,
     Marker,
@@ -415,52 +421,51 @@ def render_multichannel():
                 caption="Merged display • independently scaled channels",
                 width="stretch",
             )
-        result = None
-        if st.button(
+        analyze_clicked = st.button(
             "Analyze selected plane", key="mc_analyze", type="primary", disabled=not assigned
-        ):
-            result = analyze_plane(
-                channels,
-                panel,
-                settings,
-                pixel_size_um=info.pixel_size_um,
-                significant_bits=info.significant_bits,
-                model=st.session_state.get("mc_model"),
-            )
-        if st.button(
+        )
+        compare_clicked = st.button(
             "Compare original baseline with current settings",
             key="mc_compare",
             disabled=not assigned,
-        ):
-            baseline = analyze_plane(
-                channels,
-                panel,
-                AnalysisSettings(roi=settings.roi),
-                pixel_size_um=info.pixel_size_um,
-                significant_bits=info.significant_bits,
+        )
+        if analyze_clicked or compare_clicked:
+            st.session_state.pop("mc_bundle", None)
+            analysis_info, analysis_channels, source_sha256 = load_selected_plane(
+                path, panel, selection
             )
-            candidate = analyze_plane(
-                channels,
+            if request_fingerprint(path, selection, panel, settings) != fingerprint:
+                raise ValueError("Source image changed while loading the plane. Analyze again.")
+            result = analyze_plane(
+                analysis_channels,
                 panel,
                 settings,
-                pixel_size_um=info.pixel_size_um,
-                significant_bits=info.significant_bits,
+                pixel_size_um=analysis_info.pixel_size_um,
+                significant_bits=analysis_info.significant_bits,
                 model=st.session_state.get("mc_model"),
             )
-            st.session_state["mc_comparison"] = {
-                "fingerprint": fingerprint,
-                "baseline": baseline,
-                "candidate": candidate,
-            }
-            result = candidate
-        if result is not None:
+            if compare_clicked:
+                baseline = analyze_plane(
+                    analysis_channels,
+                    panel,
+                    AnalysisSettings(roi=settings.roi),
+                    pixel_size_um=analysis_info.pixel_size_um,
+                    significant_bits=analysis_info.significant_bits,
+                )
+                st.session_state["mc_comparison"] = {
+                    "fingerprint": fingerprint,
+                    "baseline": baseline,
+                    "candidate": result,
+                }
+            else:
+                st.session_state.pop("mc_comparison", None)
             st.session_state["mc_result"] = {
                 "fingerprint": fingerprint,
                 "result": result,
-                "info": info,
-                "channels": channels,
+                "info": analysis_info,
+                "channels": analysis_channels,
+                "source_sha256": source_sha256,
             }
-            st.session_state.pop("mc_bundle", None)
         comparison = st.session_state.get("mc_comparison")
         if comparison and comparison["fingerprint"] == fingerprint:
             with st.expander("Before / after comparison", expanded=True):
@@ -470,10 +475,10 @@ def render_multichannel():
                 )
                 from skimage.segmentation import find_boundaries
 
-                for name in channels:
+                for name, plane in st.session_state["mc_result"]["channels"].items():
                     st.write(name)
                     columns = st.columns(3)
-                    native = display_scale(channels[name], *contrast)
+                    native = display_scale(plane, *contrast)
                     columns[0].image(native, caption="Native plane", width="stretch")
                     for column, key in zip(columns[1:], ("baseline", "candidate"), strict=True):
                         rgb = np.repeat(native[..., None], 3, axis=2)
@@ -550,7 +555,7 @@ def render_multichannel():
                 from microscopy_benchmark.annotation_ui import render_annotation
 
                 render_annotation(
-                    channels,
+                    stored["channels"],
                     stored["result"],
                     path,
                     selection,
@@ -558,6 +563,7 @@ def render_multichannel():
                     settings,
                     fingerprint,
                     PROJECT,
+                    source_sha256=stored["source_sha256"],
                 )
                 with st.expander("Validate against a reviewed reference mask"):
                     st.caption(
@@ -575,6 +581,7 @@ def render_multichannel():
                         "Reference marker", list(channels), key="mc_ref_marker"
                     )
                     if st.button("Evaluate reference", key="mc_validate"):
+                        verify_source_sha256(path, stored["source_sha256"])
                         ref_path = local_path(reference_path)
                         reference = tifffile.imread(ref_path)
                         report = {
@@ -586,10 +593,7 @@ def render_multichannel():
                             "settings": settings.model_dump(mode="json"),
                             "reference_sha256": hashlib.sha256(ref_path.read_bytes()).hexdigest(),
                         }
-                        with path.open("rb") as handle:
-                            report["source_sha256"] = hashlib.file_digest(
-                                handle, "sha256"
-                            ).hexdigest()
+                        report["source_sha256"] = stored["source_sha256"]
                         evaluation_roi = np.ones(reference.shape, dtype=bool)
                         if settings.roi is not None:
                             evaluation_roi[:] = False
@@ -633,6 +637,7 @@ def render_multichannel():
                             channels=stored["channels"],
                             result=stored["result"],
                             fingerprint=stored["fingerprint"],
+                            source_sha256=stored["source_sha256"],
                         )
                         bundle = bundle_run(run)
                     except Exception as error:
@@ -678,5 +683,7 @@ def render_multichannel():
             if st.session_state.get("mc_batch_run"):
                 run = Path(st.session_state["mc_batch_run"])
                 st.json(json.loads((run / "status.json").read_text()))
+    except FileNotFoundError as error:
+        st.error(f"Source or required file is unavailable: {error}")
     except (OSError, ValueError, RuntimeError, KeyError, IndexError) as error:
         st.error(f"Cannot analyze this selection: {error}")

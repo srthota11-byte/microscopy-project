@@ -8,8 +8,22 @@ import pandas as pd
 import pytest
 import tifffile
 
-from microscopy_benchmark.multichannel import bundle_run, run_multichannel
+from microscopy_benchmark.multichannel import bundle_run, load_selected_plane, run_multichannel
 from microscopy_benchmark.panels import AnalysisSettings, Marker, MarkerSettings, PanelConfig
+
+
+def test_selected_plane_rejects_external_ome_tiff_links(tmp_path):
+    source = tmp_path / "source.ome.tif"
+    xml = (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<OME xmlns="http://www.openmicroscopy.org/Schemas/OME/2016-06" UUID="urn:uuid:local">'
+        '<Image><Pixels><TiffData><UUID FileName="other.tif">urn:uuid:external</UUID>'
+        '</TiffData></Pixels></Image></OME>'
+    )
+    tifffile.imwrite(source, np.zeros((8, 8), dtype=np.uint16), description=xml, ome=False)
+    panel = PanelConfig(name="test", markers=[Marker(name="tau", channel=0, roles=["regional"])])
+    with pytest.raises(ValueError, match="self-contained OME-TIFF"):
+        load_selected_plane(source, panel, {"series": 0, "position": 0, "time": 0, "z": 0})
 
 
 def test_batch_plane_exports_provenance_and_partial_failure(tmp_path):
