@@ -15,7 +15,7 @@ import tifffile
 from microscopy_benchmark.config import BaselineConfig
 from microscopy_benchmark.detection import validate_reference
 from microscopy_benchmark.measurements import analyze_plane
-from microscopy_benchmark.multichannel import bundle_run, run_multichannel
+from microscopy_benchmark.multichannel import bundle_run, export_selected_plane, run_multichannel
 from microscopy_benchmark.panels import (
     AnalysisSettings,
     Marker,
@@ -413,6 +413,7 @@ def render_multichannel():
                 caption="Merged display • independently scaled channels",
                 width="stretch",
             )
+        result = None
         if st.button(
             "Analyze selected plane", key="mc_analyze", type="primary", disabled=not assigned
         ):
@@ -424,8 +425,6 @@ def render_multichannel():
                 significant_bits=info.significant_bits,
                 model=st.session_state.get("mc_model"),
             )
-            st.session_state["mc_result"] = {"fingerprint": fingerprint, "result": result}
-            st.session_state.pop("mc_bundle", None)
         if st.button(
             "Compare original baseline with current settings",
             key="mc_compare",
@@ -451,7 +450,14 @@ def render_multichannel():
                 "baseline": baseline,
                 "candidate": candidate,
             }
-            st.session_state["mc_result"] = {"fingerprint": fingerprint, "result": candidate}
+            result = candidate
+        if result is not None:
+            st.session_state["mc_result"] = {
+                "fingerprint": fingerprint,
+                "result": result,
+                "info": info,
+                "channels": channels,
+            }
             st.session_state.pop("mc_bundle", None)
         comparison = st.session_state.get("mc_comparison")
         if comparison and comparison["fingerprint"] == fingerprint:
@@ -538,7 +544,7 @@ def render_multichannel():
                     "Results are stale: file, plane, panel or settings changed. Analyze again."
                 )
             else:
-                _render_results(stored["result"], channels, contrast)
+                _render_results(stored["result"], stored["channels"], contrast)
                 from microscopy_benchmark.annotation_ui import render_annotation
 
                 render_annotation(
@@ -613,16 +619,29 @@ def render_multichannel():
                     "Export folder", str(PROJECT / "results" / "multichannel-ui"), key="mc_output"
                 )
                 if st.button("Export selected plane + QC bundle", key="mc_export"):
-                    run = run_multichannel(
-                        [path],
-                        panel,
-                        settings,
-                        local_path(output),
-                        plane_policy="index",
-                        **selection,
-                        model=st.session_state.get("mc_model"),
-                    )
-                    st.session_state["mc_bundle"] = (fingerprint, bundle_run(run), str(run))
+                    st.session_state.pop("mc_bundle", None)
+                    run = None
+                    try:
+                        run = export_selected_plane(
+                            stored["info"],
+                            selection,
+                            panel,
+                            settings,
+                            local_path(output),
+                            channels=stored["channels"],
+                            result=stored["result"],
+                            fingerprint=stored["fingerprint"],
+                        )
+                        bundle = bundle_run(run)
+                    except Exception as error:
+                        if run is None:
+                            st.error(f"Could not export selected plane: {error}")
+                        else:
+                            st.error(
+                                f"Could not create result ZIP: {error}. Local files are in {run}"
+                            )
+                    else:
+                        st.session_state["mc_bundle"] = (fingerprint, bundle, str(run))
                 saved = st.session_state.get("mc_bundle")
                 if saved and saved[0] == fingerprint:
                     st.success(f"Saved locally: {saved[2]}")

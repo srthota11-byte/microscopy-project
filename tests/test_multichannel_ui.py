@@ -1,10 +1,14 @@
+import hashlib
 import io
 import json
 from zipfile import ZipFile
 
 import numpy as np
+import pytest
 import tifffile
 from streamlit.testing.v1 import AppTest
+
+from microscopy_benchmark import multichannel, multichannel_ui
 
 
 def _app():
@@ -23,7 +27,7 @@ def test_invalid_path_shows_actionable_error():
     assert not app.exception
 
 
-def test_native_plane_analysis_and_stale_results(tmp_path):
+def test_native_plane_analysis_and_stale_results(tmp_path, monkeypatch):
     path = tmp_path / "example.ome.tif"
     data = np.zeros((3, 4, 32, 32), dtype=np.uint16)
     data[:, :, 10:20, 10:20] = 1000
@@ -40,6 +44,8 @@ def test_native_plane_analysis_and_stale_results(tmp_path):
     app.button(key="mc_candidate_defaults").click().run()
     assert app.selectbox(key="mc_detector_1").value == "process_hysteresis"
     assert any("stale" in warning.value.lower() for warning in app.warning)
+    app.checkbox(key="mc_use_roi").check().run()
+    app.number_input(key="mc_roi_x1").set_value(28)
     app.button(key="mc_compare").click().run()
     assert not app.exception
     assert set(app.session_state["mc_comparison"]) == {"fingerprint", "baseline", "candidate"}
@@ -51,10 +57,32 @@ def test_native_plane_analysis_and_stale_results(tmp_path):
     report = json.loads(app.json[-1].value)
     assert report["metrics"]["candidate"]["binary_dice"] == 1
     assert report["reference_sha256"]
+    displayed = app.session_state["mc_result"]["result"]
+
+    def unexpected_analysis(*args, **kwargs):
+        raise RuntimeError("Export must reuse the displayed analysis")
+
+    monkeypatch.setattr(multichannel, "analyze_plane", unexpected_analysis)
+    monkeypatch.setattr(multichannel_ui, "analyze_plane", unexpected_analysis)
     app.text_input(key="mc_output").set_value(str(tmp_path / "exports"))
     app.button(key="mc_export").click().run()
-    assert not app.exception
-    assert app.session_state["mc_bundle"][1][:2] == b"PK"
+    assert not app.error and not app.exception
+    assert any("Saved locally" in message.value for message in app.success)
+    with ZipFile(io.BytesIO(app.session_state["mc_bundle"][1])) as archive:
+        assert json.loads(archive.read("status.json"))["status"] == "complete"
+        source = json.loads(archive.read("image-0000/input.json"))
+        assert source["sha256"] == hashlib.sha256(path.read_bytes()).hexdigest()
+        assert source["metadata"]["path"] == str(path)
+        assert source["selection"] == report["selection"]
+        provenance = json.loads(archive.read("provenance.json"))
+        assert provenance["panel"] == report["panel"]
+        assert provenance["settings"] == report["settings"]
+        assert provenance["settings"]["roi"] == {"x0": 0, "y0": 0, "x1": 28, "y1": 32}
+        for index, mask in enumerate(displayed["masks"].values()):
+            encoded = archive.read(f"image-0000/marker-{index}-labels.tif")
+            np.testing.assert_array_equal(tifffile.imread(io.BytesIO(encoded)), mask)
+        summary = archive.read("image-0000/image-summary.csv").decode()
+        assert "process_hysteresis" in summary
     fingerprint = app.session_state["mc_result"]["fingerprint"]
     app.slider(key="mc_contrast").set_value((2.0, 99.0)).run()
     assert app.session_state["mc_result"]["fingerprint"] == fingerprint
@@ -65,6 +93,47 @@ def test_native_plane_analysis_and_stale_results(tmp_path):
     app.selectbox(key="mc_preset").select("tau-template").run()
     assert app.selectbox(key="mc_channel_0").value is None
     assert app.text_input(key="mc_name_1").value == "Tau marker"
+
+
+@pytest.mark.parametrize("failure", ["label write", "ZIP creation"])
+def test_selected_plane_export_failure_hides_previous_download(tmp_path, monkeypatch, failure):
+    path = tmp_path / "example.ome.tif"
+    data = np.zeros((4, 32, 32), dtype=np.uint16)
+    data[:, 10:20, 10:20] = 1000
+    tifffile.imwrite(path, data, photometric="minisblack", metadata={"axes": "CYX"})
+    app = _app().run()
+    app.text_area(key="mc_paths_text").set_value(str(path))
+    app.button(key="mc_open").click().run()
+    app.button(key="mc_analyze").click().run()
+    app.text_input(key="mc_output").set_value(str(tmp_path / "exports"))
+    app.button(key="mc_export").click().run()
+    assert "mc_bundle" in app.session_state
+    export_root = tmp_path / "exports" / "exploratory"
+    previous_runs = set(export_root.iterdir())
+
+    def write_failed(*args, **kwargs):
+        raise OSError(f"Synthetic {failure} failure")
+
+    if failure == "label write":
+        monkeypatch.setattr(multichannel.tifffile, "imwrite", write_failed)
+    else:
+        monkeypatch.setattr(multichannel_ui, "bundle_run", write_failed)
+    app.button(key="mc_export").click().run()
+    assert not app.exception
+    assert any(f"Synthetic {failure} failure" in error.value for error in app.error)
+    assert not any("Saved locally" in message.value for message in app.success)
+    assert "mc_bundle" not in app.session_state
+    assert not any(
+        button.label == "Download result ZIP" for button in app.get("download_button")
+    )
+    failed_run, = set(export_root.iterdir()) - previous_runs
+    status = json.loads((failed_run / "status.json").read_text())
+    if failure == "label write":
+        assert status["status"] == "failed"
+        assert "Synthetic label write failure" in status["items"][0]["error"]
+    else:
+        assert status["status"] == "complete"
+        assert any(str(failed_run) in error.value for error in app.error)
 
 
 def test_legacy_modes_remain_available():
