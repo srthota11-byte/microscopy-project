@@ -4,10 +4,17 @@ BBBC039v1 is retrieved only from the Broad Bioimage Benchmark Collection. The th
 
 The three official archive SHA-256 values are pinned in
 `configs/data_sources.toml`. The downloader validates archive integrity and
-records its URL, byte size, and hash. A custom source configuration with
+records its URL, byte size, and hash. Configured pins take precedence over
+earlier locally accepted hashes. A custom source configuration with
 unpinned hashes still uses the review and `--accept-observed-hashes` workflow.
 Preparation skips `__MACOSX` sidecars and retains valid empty reference masks.
 See the [CPU benchmark](bbbc039-baseline.md) for the evaluated split and decoder.
+
+Preparation compares the file inventory and SHA-256 of cached extracted files
+against the corresponding archive members. A valid cache is reused in place.
+If verification fails, move the reported cache directory aside and rerun
+preparation to extract a fresh copy. Failed verification leaves the prior
+prepared manifest intact.
 
 Downloaded archives, extracted data, and generated manifests live under `data/` and are excluded from Git.
 

@@ -307,3 +307,68 @@ def test_prepare_bbbc039_requires_review_before_accepting_first_hashes(
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     assert len(manifest["images"]) == 3
     assert (data_directory / "provenance" / "BBBC039" / "accepted-downloads.json").exists()
+
+
+@pytest.fixture
+def pinned_dataset(tmp_path):
+    source = tmp_path / "source"
+    _write_dataset(source)
+    data = tmp_path / "data"
+    raw = data / "raw/BBBC039"
+    raw.mkdir(parents=True)
+    sections = []
+    for kind in ("images", "masks", "metadata"):
+        archive = raw / f"{kind}.zip"
+        _zip_directory(archive, source / kind)
+        sections.append(
+            f'[[artifacts]]\nname = "{kind}"\nurl = "https://example.invalid/{kind}.zip"\n'
+            f'expected_sha256 = "{_sha256(archive)}"\n'
+        )
+    config = tmp_path / "sources.toml"
+    config.write_text("\n".join(sections), encoding="utf-8")
+    manifest = prepare_bbbc039(data, config)
+    return data, raw, config, manifest
+
+
+@pytest.mark.parametrize("damage", ["modified TIFF", "missing TIFF", "extra file", "corrupt ZIP"])
+def test_prepare_rejects_damaged_cache_and_preserves_manifest(pinned_dataset, damage):
+    data, raw, config, manifest = pinned_dataset
+    original = manifest.read_bytes()
+    image = data / "prepared/BBBC039/images/test_c.tif"
+    if damage == "modified TIFF":
+        tifffile.imwrite(image, np.full((3, 4), 999, dtype=np.uint16))
+    elif damage == "missing TIFF":
+        image.unlink()
+    elif damage == "extra file":
+        (image.parent / "extra.csv").write_text("unexpected")
+    else:
+        (raw / "images.zip").write_bytes(b"corrupt")
+
+    match = "SHA-256" if damage == "corrupt ZIP" else "Extracted cache"
+    with pytest.raises((ValueError, RuntimeError), match=match):
+        prepare_bbbc039(data, config)
+    assert manifest.read_bytes() == original
+
+
+def test_prepare_reuses_verified_cache_without_rewriting(pinned_dataset):
+    data, _, config, manifest = pinned_dataset
+    original = manifest.read_bytes()
+    image = data / "prepared/BBBC039/images/test_c.tif"
+    timestamp = image.stat().st_mtime_ns
+    assert prepare_bbbc039(data, config) == manifest
+    assert image.stat().st_mtime_ns == timestamp
+    assert manifest.read_bytes() == original
+
+
+def test_configured_archive_pin_overrides_local_acceptance(pinned_dataset):
+    data, raw, config, manifest = pinned_dataset
+    original = manifest.read_bytes()
+    archive = raw / "metadata.zip"
+    with zipfile.ZipFile(archive, "a") as bundle:
+        bundle.writestr("metadata/readme.txt", "untrusted revision")
+    (manifest.parent / "accepted-downloads.json").write_text(json.dumps({
+        "artifacts": [{"name": "metadata", "sha256": _sha256(archive)}],
+    }))
+    with pytest.raises(RuntimeError, match="SHA-256"):
+        prepare_bbbc039(data, config, accept_observed_hashes=True)
+    assert manifest.read_bytes() == original

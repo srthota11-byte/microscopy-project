@@ -108,58 +108,106 @@ def download_atomic(spec: DownloadSpec, destination: Path) -> Path:
 
 
 def safe_extract_zip(archive: Path, destination: Path) -> list[Path]:
-    """Extract one expected top-level directory without traversal or overwrite."""
+    """Extract or verify one expected top-level directory without overwriting it."""
+    return sorted(_prepare_zip(archive, destination))
+
+
+def _archive_members(bundle, expected_root):
+    members = {}
+    for member in bundle.infolist():
+        path = PurePosixPath(member.filename.replace("\\", "/"))
+        if path.is_absolute() or ".." in path.parts or any(":" in part for part in path.parts):
+            raise ValueError(f"ZIP path traversal rejected: {member.filename}")
+        if _is_zip_symlink(member):
+            raise ValueError(f"ZIP symbolic link rejected: {member.filename}")
+        if path.parts[:1] == ("__MACOSX",):
+            continue
+        if not path.parts or path.parts[0] != expected_root:
+            raise ValueError(
+                f"expected top-level directory '{expected_root}', got {member.filename!r}"
+            )
+        if not member.is_dir():
+            if len(path.parts) < 2 or path in members:
+                raise ValueError(f"Invalid or duplicate ZIP file path: {member.filename}")
+            members[path] = member
+    if not members:
+        raise ValueError(f"ZIP contains no '{expected_root}' files")
+    return members
+
+
+def _cache_error(root: Path, detail: str) -> ValueError:
+    return ValueError(f"Extracted cache {root} failed verification: {detail}. "
+                      "Move the cache directory aside and rerun preparation.")
+
+
+def _verify_cache(bundle, members, destination, root):
+    expected = {destination.joinpath(*path.parts): member for path, member in members.items()}
+    actual = set()
+    for path in root.rglob("*"):
+        if path.is_symlink() or not (path.is_file() or path.is_dir()):
+            raise _cache_error(root, f"unexpected file type for {path.name}")
+        if path.is_file():
+            actual.add(path)
+    if actual != expected.keys():
+        missing = sorted(expected.keys() - actual)
+        extra = sorted(actual - expected.keys())
+        detail = f"{len(missing)} missing and {len(extra)} extra files"
+        if missing or extra:
+            detail += f" (example: {(missing or extra)[0].relative_to(root)})"
+        raise _cache_error(root, detail)
+
+    verified = {}
+    for path, member in expected.items():
+        with bundle.open(member) as source:
+            checksum = hashlib.file_digest(source, "sha256").hexdigest()
+        if _sha256_file(path) != checksum:
+            raise _cache_error(root, f"contents differ for {path.relative_to(root)}")
+        verified[path] = checksum
+    return verified
+
+
+def _prepare_zip(archive: Path, destination: Path, *, expected_sha256=None) -> dict[Path, str]:
     archive = Path(archive)
     destination = Path(destination)
     expected_root = archive.stem
     accepted_root = destination / expected_root
-    if accepted_root.exists():
-        return sorted(path for path in accepted_root.rglob("*") if path.is_file())
+    if accepted_root.is_symlink() or (accepted_root.exists() and not accepted_root.is_dir()):
+        raise _cache_error(accepted_root, "expected a regular directory")
+    with archive.open("rb") as raw:
+        if expected_sha256 is not None:
+            if hashlib.file_digest(raw, "sha256").hexdigest() != expected_sha256:
+                raise ValueError(f"Archive SHA-256 changed before extraction: {archive}")
+            raw.seek(0)
+        with zipfile.ZipFile(raw) as bundle:
+            members = _archive_members(bundle, expected_root)
+            if accepted_root.is_dir():
+                return _verify_cache(bundle, members, destination, accepted_root)
 
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = Path(
-        tempfile.mkdtemp(prefix=f".{expected_root}.extracting-", dir=destination.parent)
-    )
-    try:
-        with zipfile.ZipFile(archive) as bundle:
-            members = bundle.infolist()
-            if not members:
-                raise ValueError(f"ZIP archive is empty: {archive}")
-            for member in members:
-                normalized_name = member.filename.replace("\\", "/")
-                member_path = PurePosixPath(normalized_name)
-                if member_path.is_absolute() or ".." in member_path.parts:
-                    raise ValueError(f"ZIP path traversal rejected: {member.filename}")
-                if _is_zip_symlink(member):
-                    raise ValueError(f"ZIP symbolic link rejected: {member.filename}")
-                if member_path.parts[:1] == ("__MACOSX",):
-                    continue
-                if not member_path.parts or member_path.parts[0] != expected_root:
-                    raise ValueError(
-                        f"expected top-level directory '{expected_root}', got {member.filename!r}"
-                    )
-                target = temporary.joinpath(*member_path.parts)
-                if member.is_dir():
-                    target.mkdir(parents=True, exist_ok=True)
-                    continue
-                target.parent.mkdir(parents=True, exist_ok=True)
-                with bundle.open(member) as source, target.open("wb") as output:
-                    shutil.copyfileobj(source, output)
-
-        extracted_root = temporary / expected_root
-        destination.mkdir(parents=True, exist_ok=True)
-        os.replace(extracted_root, accepted_root)
-        return sorted(path for path in accepted_root.rglob("*") if path.is_file())
-    finally:
-        shutil.rmtree(temporary, ignore_errors=True)
+            destination.mkdir(parents=True, exist_ok=True)
+            verified = {}
+            with tempfile.TemporaryDirectory(
+                prefix=f".{expected_root}.extracting-", dir=destination.parent
+            ) as directory:
+                temporary = Path(directory)
+                for member_path, member in members.items():
+                    target = temporary.joinpath(*member_path.parts)
+                    relative = target.relative_to(temporary)
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    with bundle.open(member) as source, target.open("xb") as output:
+                        shutil.copyfileobj(source, output)
+                    verified[destination / relative] = _sha256_file(target)
+                os.replace(temporary / expected_root, accepted_root)
+            return verified
 
 
-def build_bbbc039_manifest(root: Path) -> list[dict[str, object]]:
+def build_bbbc039_manifest(
+    root: Path, *, verified_inputs: dict[Path, str] | None = None
+) -> list[dict[str, object]]:
     """Validate prepared BBBC039 files and return canonical manifest rows."""
     root = Path(root)
     images = _index_files(root / "images", {".tif", ".tiff"}, "image")
     masks = _index_files(root / "masks", {".png"}, "mask")
-    splits = _read_official_splits(root / "metadata")
+    splits = _read_official_splits(root / "metadata", verified_inputs)
 
     all_ids = set(images) | set(masks) | set(splits)
     for image_id in sorted(all_ids):
@@ -178,6 +226,11 @@ def build_bbbc039_manifest(root: Path) -> list[dict[str, object]]:
         labels = decode_bbbc039_mask(mask_path)
         validate_image_mask_pair(loaded.array, labels)
         reference_count = int(np.unique(labels[labels > 0]).size)
+        image_hash, mask_hash = _sha256_file(image_path), _sha256_file(mask_path)
+        if verified_inputs is not None:
+            for path, checksum in ((image_path, image_hash), (mask_path, mask_hash)):
+                if verified_inputs.get(path) != checksum:
+                    raise _cache_error(root, f"contents changed for {path.relative_to(root)}")
         rows.append(
             {
                 "image_id": image_id,
@@ -188,8 +241,8 @@ def build_bbbc039_manifest(root: Path) -> list[dict[str, object]]:
                 "mask_shape": list(labels.shape),
                 "image_dtype": str(loaded.array.dtype),
                 "mask_dtype": str(labels.dtype),
-                "image_sha256": _sha256_file(image_path),
-                "mask_sha256": _sha256_file(mask_path),
+                "image_sha256": image_hash,
+                "mask_sha256": mask_hash,
                 "reference_count": reference_count,
                 "overlap_status": "not_audited",
                 "inclusion_status": "pending_overlap_audit",
@@ -216,7 +269,8 @@ def prepare_bbbc039(
     with source_config.open("rb") as handle:
         config = tomllib.load(handle)
     accepted: dict[str, object] = {}
-    if accepted_path.exists():
+    needs_local_pins = any(not artifact.get("expected_sha256") for artifact in config["artifacts"])
+    if needs_local_pins and accepted_path.exists():
         accepted = json.loads(accepted_path.read_text(encoding="utf-8"))
     accepted_artifacts = {
         row["name"]: row for row in accepted.get("artifacts", []) if isinstance(row, dict)
@@ -229,19 +283,22 @@ def prepare_bbbc039(
         name = str(artifact["name"])
         configured_hash = str(artifact.get("expected_sha256", "")) or None
         accepted_hash = accepted_artifacts.get(name, {}).get("sha256")
-        expected_hash = str(accepted_hash) if accepted_hash else configured_hash
+        expected_hash = configured_hash or (str(accepted_hash) if accepted_hash else None)
         needs_acceptance = needs_acceptance or expected_hash is None
         archive = download_atomic(
             DownloadSpec(name, str(artifact["url"]), expected_hash),
             raw_directory / f"{name}.zip",
         )
         archives.append(archive)
+        checksum = _sha256_file(archive)
+        if expected_hash is not None and checksum != expected_hash:
+            raise ValueError(f"Archive SHA-256 changed after download: {archive}")
         records.append(
             {
                 "name": name,
                 "url": str(artifact["url"]),
                 "size_bytes": archive.stat().st_size,
-                "sha256": _sha256_file(archive),
+                "sha256": checksum,
             }
         )
 
@@ -261,15 +318,18 @@ def prepare_bbbc039(
     if needs_acceptance:
         write_json_atomic(accepted_path, provenance)
 
-    for archive in archives:
-        safe_extract_zip(archive, prepared_directory)
+    verified_inputs = {}
+    for archive, record in zip(archives, records, strict=True):
+        verified_inputs.update(
+            _prepare_zip(archive, prepared_directory, expected_sha256=record["sha256"])
+        )
     manifest_path = provenance_directory / "manifest.json"
     write_json_atomic(
         manifest_path,
         {
             "schema_version": 1,
             "dataset": "BBBC039v1",
-            "images": build_bbbc039_manifest(prepared_directory),
+            "images": build_bbbc039_manifest(prepared_directory, verified_inputs=verified_inputs),
         },
     )
     return manifest_path
@@ -310,7 +370,9 @@ def _index_files(directory: Path, suffixes: set[str], kind: str) -> dict[str, Pa
     return indexed
 
 
-def _read_official_splits(metadata_directory: Path) -> dict[str, str]:
+def _read_official_splits(
+    metadata_directory: Path, verified_inputs: dict[Path, str] | None = None
+) -> dict[str, str]:
     aliases = {
         "train": "train",
         "training": "train",
@@ -333,7 +395,14 @@ def _read_official_splits(metadata_directory: Path) -> dict[str, str]:
 
     membership: dict[str, str] = {}
     for split in ("train", "validation", "test"):
-        for line in split_files[split].read_text(encoding="utf-8-sig").splitlines():
+        path = split_files[split]
+        raw = path.read_bytes()
+        if (
+            verified_inputs is not None
+            and hashlib.sha256(raw).hexdigest() != verified_inputs.get(path)
+        ):
+            raise _cache_error(metadata_directory, f"contents changed for {path.name}")
+        for line in raw.decode("utf-8-sig").splitlines():
             token = line.strip().split(",", 1)[0].strip()
             if not token or token.lower() in {"filename", "image", "image_id"}:
                 continue
