@@ -1094,7 +1094,6 @@ dependencies = [
     { name = "imageio" },
     { name = "matplotlib" },
     { name = "nd2" },
-    { name = "numba" },
     { name = "numpy" },
     { name = "pandas" },
     { name = "pillow" },
@@ -1105,20 +1104,29 @@ dependencies = [
     { name = "roifile" },
     { name = "scikit-image" },
     { name = "scipy" },
-    { name = "stardist" },
     { name = "streamlit" },
-    { name = "tensorflow" },
-    { name = "tensorflow", extra = ["and-cuda"], marker = "sys_platform == 'linux'" },
     { name = "tifffile" },
     { name = "typer" },
 ]
 
+[package.optional-dependencies]
+cuda = [
+    { name = "tensorflow", extra = ["and-cuda"], marker = "sys_platform == 'linux'" },
+]
+stardist = [
+    { name = "numba" },
+    { name = "stardist" },
+    { name = "tensorflow" },
+]
+
 [package.dev-dependencies]
 dev = [
-    { name = "jupyter" },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
+]
+notebooks = [
+    { name = "jupyter" },
 ]
 
 [package.metadata]
@@ -1126,7 +1134,7 @@ requires-dist = [
     { name = "imageio", specifier = ">=2.34,<3" },
     { name = "matplotlib", specifier = ">=3.8,<4" },
     { name = "nd2", specifier = ">=0.10,<1" },
-    { name = "numba", specifier = "==0.68.1" },
+    { name = "numba", marker = "extra == 'stardist'", specifier = "==0.68.1" },
     { name = "numpy", specifier = ">=1.26,<3" },
     { name = "pandas", specifier = ">=2.2,<4" },
     { name = "pillow", specifier = ">=10,<13" },
@@ -1137,21 +1145,22 @@ requires-dist = [
     { name = "roifile", specifier = "==2026.2.10" },
     { name = "scikit-image", specifier = ">=0.23,<1" },
     { name = "scipy", specifier = ">=1.12,<2" },
-    { name = "stardist", specifier = "==0.9.2" },
+    { name = "stardist", marker = "extra == 'stardist'", specifier = "==0.9.2" },
     { name = "streamlit", specifier = ">=1.66,<2" },
-    { name = "tensorflow", marker = "platform_machine == 'arm64' and sys_platform == 'darwin'", specifier = "==2.21.0" },
-    { name = "tensorflow", extras = ["and-cuda"], marker = "platform_machine == 'x86_64' and sys_platform == 'linux'", specifier = "==2.21.0" },
+    { name = "tensorflow", marker = "extra == 'stardist'", specifier = "==2.21.0" },
+    { name = "tensorflow", extras = ["and-cuda"], marker = "platform_machine == 'x86_64' and sys_platform == 'linux' and extra == 'cuda'", specifier = "==2.21.0" },
     { name = "tifffile", specifier = ">=2024.8,<2027" },
     { name = "typer", specifier = ">=0.12,<1" },
 ]
+provides-extras = ["stardist", "cuda"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "jupyter", specifier = ">=1,<2" },
     { name = "pytest", specifier = ">=8,<10" },
     { name = "pytest-cov", specifier = ">=5,<8" },
     { name = "ruff", specifier = ">=0.6,<1" },
 ]
+notebooks = [{ name = "jupyter", specifier = ">=1,<2" }]
 
 [[package]]
 name = "mistune"

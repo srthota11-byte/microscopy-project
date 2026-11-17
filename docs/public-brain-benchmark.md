@@ -93,7 +93,7 @@ match the registered checksum; traversal paths and symlinks are rejected.
 ```bash
 uv venv .venv-cellpose --python 3.11
 uv pip install --python .venv-cellpose/bin/python -r requirements-cellpose.txt
-uv run python -m microscopy_benchmark.public_benchmark \
+uv run --locked --extra stardist python -m microscopy_benchmark.public_benchmark \
   --manifest data/fnc-v2/manifest.json --root data/fnc-v2 \
   --output results/new-public-comparison --split test --limit 12 \
   --cellpose-python .venv-cellpose/bin/python

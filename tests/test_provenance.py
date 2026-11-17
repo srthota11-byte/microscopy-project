@@ -10,6 +10,7 @@ from microscopy_benchmark import provenance
 
 
 def test_capture_environment_records_required_versions() -> None:
+    pytest.importorskip("tensorflow")
     result = provenance.capture_environment("cpu")
 
     assert result["schema_version"] == 1
@@ -45,7 +46,8 @@ def test_capture_environment_records_required_versions() -> None:
 
 
 def test_gpu_mode_requires_nonempty_tensorflow_gpu_list(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(provenance.tf.config, "list_physical_devices", lambda _: [])
+    tf = pytest.importorskip("tensorflow")
+    monkeypatch.setattr(tf.config, "list_physical_devices", lambda _: [])
 
     with pytest.raises(RuntimeError, match="TensorFlow did not detect a GPU"):
         provenance.capture_environment("gpu")

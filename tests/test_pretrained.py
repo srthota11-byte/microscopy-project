@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -48,7 +49,8 @@ def test_segment_stardist_normalizes_copy_and_passes_explicit_thresholds(
         normalize_calls.append((value.copy(), low, high, axis))
         return normalized
 
-    monkeypatch.setattr(pretrained, "normalize", fake_normalize)
+    utils = pytest.importorskip("csbdeep.utils")
+    monkeypatch.setattr(utils, "normalize", fake_normalize)
     raw_labels = np.array(
         [[0, 4, 4, 0], [0, 4, 4, 0], [9, 9, 0, 0], [9, 9, 0, 0]],
         dtype=np.int64,
@@ -69,6 +71,7 @@ def test_segment_stardist_normalizes_copy_and_passes_explicit_thresholds(
 
 
 def test_segment_stardist_adds_context_to_model_errors() -> None:
+    pytest.importorskip("csbdeep.utils")
     model = _FakeModel(error=ValueError("bad tensor"))
 
     with pytest.raises(RuntimeError, match="StarDist prediction failed.*bad tensor"):
@@ -76,8 +79,9 @@ def test_segment_stardist_adds_context_to_model_errors() -> None:
 
 
 def test_verify_tensorflow_device_records_cpu_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    tf = pytest.importorskip("tensorflow")
     monkeypatch.setattr(
-        pretrained.tf.config,
+        tf.config,
         "list_physical_devices",
         lambda kind: [SimpleNamespace(name=f"/{kind}:0")],
     )
@@ -96,7 +100,8 @@ def test_verify_tensorflow_device_records_cpu_mode(monkeypatch: pytest.MonkeyPat
 def test_verify_tensorflow_device_rejects_gpu_mode_without_gpu(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(pretrained.tf.config, "list_physical_devices", lambda _kind: [])
+    tf = pytest.importorskip("tensorflow")
+    monkeypatch.setattr(tf.config, "list_physical_devices", lambda _kind: [])
 
     with pytest.raises(RuntimeError, match="did not detect a GPU"):
         pretrained.verify_tensorflow_device("gpu")
@@ -108,9 +113,16 @@ def test_verify_tensorflow_device_accepts_gpu_mode_with_gpu(
     def devices(kind: str) -> list[SimpleNamespace]:
         return [SimpleNamespace(name="/physical_device:GPU:0")] if kind == "GPU" else []
 
-    monkeypatch.setattr(pretrained.tf.config, "list_physical_devices", devices)
+    tf = pytest.importorskip("tensorflow")
+    monkeypatch.setattr(tf.config, "list_physical_devices", devices)
 
     result = pretrained.verify_tensorflow_device("gpu")
 
     assert result["execution_mode"] == "gpu"
     assert result["physical_devices"]["gpu"] == ["/physical_device:GPU:0"]
+
+
+def test_missing_stardist_has_install_instructions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setitem(sys.modules, "stardist.models", None)
+    with pytest.raises(RuntimeError, match="uv sync --locked --extra stardist"):
+        pretrained.load_stardist_model()

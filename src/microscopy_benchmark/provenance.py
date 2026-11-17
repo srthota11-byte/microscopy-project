@@ -16,8 +16,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Literal
 
-import tensorflow as tf
-
 from microscopy_benchmark.pretrained import verify_tensorflow_device
 
 
@@ -65,8 +63,7 @@ def capture_environment(execution_mode: Literal["cpu", "gpu"]) -> dict[str, obje
         },
         "versions": {
             "python": platform.python_version(),
-            "tensorflow": tf.__version__,
-            "stardist": importlib.metadata.version("stardist"),
+            **device_proof["versions"],
         },
         "model": device_proof["model"],
         "device_verification": device_proof["verification"],
@@ -100,13 +97,6 @@ def write_json_atomic(path: Path, payload: Mapping[str, object]) -> None:
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
-
-
-def _tensorflow_device_names(device_type: str) -> list[str]:
-    return [
-        str(getattr(device, "name", device))
-        for device in tf.config.list_physical_devices(device_type)
-    ]
 
 
 def _package_versions() -> dict[str, str]:

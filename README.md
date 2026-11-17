@@ -1,8 +1,76 @@
-# Microscopy Analysis
+# LabLens
 
-A local research app for multichannel confocal fluorescence images of mouse
-brain tissue, with a reproducible benchmark for evaluating segmentation and
-cell-center detection on public reference data.
+LabLens is a local research workspace for multichannel fluorescence microscopy.
+It shows native optical sections, measures marker signal, and exports masks,
+overlays, tables, and analysis settings. It was built for mouse-brain confocal
+research and includes separate public-data benchmarks for segmentation and
+cell-center detection.
+
+## Run the CPU demo
+
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/) and open a
+shell at the repository root. The locked environment supports Python 3.11 on
+x86-64 Linux (including WSL on Windows) and Apple-silicon macOS. The demo uses
+NumPy and classical watershed on the CPU.
+
+```bash
+uv sync --locked --no-dev
+uv run --locked --no-dev python scripts/generate_demo.py data/demo/synthetic.ome.tif
+uv run --locked --no-dev microscopy-benchmark app
+```
+
+The generator prints the absolute path to a small, uncompressed OME-TIFF with
+two synthetic fluorescence channels and three Z planes. It refuses to overwrite
+an existing file. Reuse the existing file on a second run.
+
+1. Open [LabLens on localhost](http://127.0.0.1:8501). In **Multichannel confocal**,
+   paste the printed path and click **Open files**.
+2. Use the default panel with channel **0 (DAPI)** for nuclei and channel
+   **1 (Iba1)** for signal regions. These names describe the simulated inputs.
+   Set **Z** to **2** using the zero-based slider. Leave the nuclei method at
+   **baseline** and the other settings at their defaults.
+3. Click **Analyze selected plane**. The overlays should show two nuclei outlines
+   and one signal region on Z 2. The signal region covers **96 pixels** or
+   **24 µm²** at 0.5 µm per pixel on each axis.
+4. Click **Export selected plane + QC bundle**, then **Download result ZIP**.
+   The app also shows the saved run folder. Review the status, overlay, and
+   tables before using downstream measurements.
+
+For a repeatable export from the same synthetic plane without opening a browser:
+
+```bash
+uv run --locked --no-dev microscopy-benchmark analyze-multichannel \
+  data/demo/synthetic.ome.tif --panel configs/panels/demo.json \
+  --plane-policy index --z 2 --output results/demo-cli
+```
+
+### Read the export
+
+| Output | What it contains |
+| --- | --- |
+| `status.json` | Run and per-image status. A complete selected-plane run has all local result files. |
+| `provenance.json`, `image-0000/input.json` | Marker-to-channel mapping, detector and ROI settings, source path and checksum, calibration, and selected series, position, time, and Z. |
+| `image-0000/image-summary.csv` | One row per assigned marker. Counts describe the labeled regions. Positive fraction is foreground pixels divided by analysis ROI pixels. |
+| `image-0000/objects.csv` | One row per labeled region, with pixel coordinates, area, and intensity. Calibrated area is pixel count multiplied by X and Y spacing. Integrated intensity is the sum of original pixel values. Corrected intensity subtracts the configured background. |
+| `image-0000/associations.csv` | 2D overlap measurements when a compartment marker is selected. The default demo leaves this setting unset. |
+| `image-0000/qc.png`, `marker-*-labels.tif`, `marker-*-binary.tif` | Overlay for review, integer instance or region IDs with zero for background, and binary foreground masks. TIFFs are stored alongside the QC image. |
+
+The demo generator uses only geometric shapes and constant intensities.
+It contains no acquired microscopy data and can be shared separately from
+the repository. Export provenance includes local paths, so review generated
+bundles for machine-specific details before sharing them.
+
+## Supported inputs and scope
+
+- The multichannel workspace opens local Nikon ND2 and supported grayscale or
+  axis-labeled TIFF/OME-TIFF layouts. Channel, time, position, series, and Z
+  controls depend on the file. Some compressed TIFFs need optional codecs.
+- **Upload** supports single-image TIFF, PNG, or JPEG for nuclei inspection.
+  JPEG is for exploration. Set the channel explicitly for RGB images.
+- Measurements apply to one native 2D plane. Maximum projections are for
+  display. Signal regions can span several structures, and detected 2D overlap
+  cannot establish uptake or 3D colocalization. The synthetic demo exercises
+  the workflow. Lab detection accuracy remains unverified.
 
 ## What we built
 
@@ -31,23 +99,37 @@ Lab detection accuracy remains unverified. The Iba1 model estimates centers
 on individual planes. Supervised training for mouse-brain AT8 and HCAR2
 requires images paired with existing reference labels.
 
-## Run locally
+## Optional models and development
 
-From the repository on Linux or Windows Subsystem for Linux (WSL), with
-[uv](https://docs.astral.sh/uv/) installed:
+The CPU path installs no deep-learning frameworks. To add StarDist, install
+the extra and reopen the app. Choose StarDist and explicitly load the weights
+when needed. On Linux x86-64 with a supported NVIDIA setup, add `--extra cuda`
+alongside `--extra stardist` for the TensorFlow CUDA packages.
+
+```bash
+uv sync --locked --no-dev --extra stardist
+uv run --locked --no-dev --extra stardist microscopy-benchmark app
+```
+
+The opt-in DAPI/Iba1 comparison uses a separate
+`.venv-cellpose` environment from `requirements-cellpose.txt` and the two
+local checkpoints registered in `configs/`. See the experiment notes below
+for their preparation. For real acquisitions, confirm channel assignments
+from acquisition notes. Set `LABLENS_DATA_DIR` before launch if you want the
+app to suggest ND2 paths from a folder you choose.
 
 ```bash
 uv sync --locked
-uv run streamlit run app.py --server.address 127.0.0.1 --server.port 8501
+uv run --locked pytest -q -rs
+uv run --locked ruff check .
 ```
 
-Open [localhost:8501](http://localhost:8501), choose **Multichannel confocal**,
-and open a local image. Assign channels from the acquisition notes before
-analyzing a plane. The opt-in trained comparison requires the local
-`.venv-cellpose` environment and the two checkpoints recorded in `configs/`.
-The GitHub repository contains code, configurations, tests, and documentation.
-Source images, downloaded datasets, checkpoints, and generated results are
-stored separately.
+GitHub Actions runs these CPU checks on Ubuntu. StarDist-specific tests that
+exercise the optional packages are skipped in the default test environment.
+Use `uv run --locked --extra stardist pytest -q` to include them. Jupyter is
+available through `uv sync --locked --group notebooks`. Source images,
+downloaded datasets, checkpoints, and generated results are stored locally
+outside Git.
 
 ## Project notes
 

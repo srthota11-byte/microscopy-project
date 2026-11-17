@@ -14,8 +14,8 @@ from microscopy_benchmark.config import BaselineConfig, StarDistConfig
 from microscopy_benchmark.pretrained import load_stardist_model
 from microscopy_benchmark.visualization import render_overlay
 
-st.set_page_config(page_title="Nuclei inspector", layout="wide")
-st.title("Fluorescence research workspace")
+st.set_page_config(page_title="LabLens", layout="wide")
+st.title("LabLens")
 st.caption("Research use only; not for clinical diagnosis.")
 mode = st.radio("Source", ["Multichannel confocal", "Upload", "Prepared dataset", "Frozen results"])
 

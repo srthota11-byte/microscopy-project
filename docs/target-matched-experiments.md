@@ -95,7 +95,7 @@ uv run python -c 'from pathlib import Path; from microscopy_benchmark.target_dat
 .venv-cellpose/bin/python scripts/adapt_dapi.py \
   --root data/csrefiner --manifest data/csrefiner/manifest.json \
   --output results/new-dapi-adaptation
-uv run python -m microscopy_benchmark.target_evaluation \
+uv run --locked --extra stardist python -m microscopy_benchmark.target_evaluation \
   --root data/csrefiner --manifest data/csrefiner/manifest.json \
   --run results/new-dapi-adaptation --output results/new-dapi-evaluation
 uv run python scripts/benchmark_iba1.py --root data/acct \

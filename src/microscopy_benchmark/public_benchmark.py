@@ -183,6 +183,9 @@ def run_public_benchmark(
             "macro_author_binary_iou": float(np.mean([
                 r["author_binary_iou"] for r in group])),
         }
+    versioned_packages = ["numpy", "scikit-image"]
+    if sd_info is not None:
+        versioned_packages.append("stardist")
     summary = {
         "dataset": data["dataset"], "split": split, "selected_count": len(selected),
         "manifest_sha256": manifest_hash,
@@ -197,8 +200,7 @@ def run_public_benchmark(
         "configuration": {"watershed": BASELINE.model_dump(), "stardist": STARDIST.model_dump(),
                           "cellpose": worker_info},
         "stardist_environment": sd_info,
-        "versions": {p: importlib.metadata.version(p)
-                     for p in ("numpy", "scikit-image", "stardist")},
+        "versions": {name: importlib.metadata.version(name) for name in versioned_packages},
         "models": summaries,
     }
     with (output / "per-image.csv").open("w", newline="") as stream:

@@ -91,6 +91,8 @@ def app_command(
             "127.0.0.1",
             "--server.port",
             str(port),
+            "--server.headless",
+            "true",
             "--browser.gatherUsageStats",
             "false",
         ],

@@ -11,8 +11,8 @@ Open http://localhost:8501 on the same PC. The app binds to localhost; this is
 not a remotely deployed service. Disabling file watching avoids repeated scans
 of the Windows-backed virtual environment; restart the server after code edits.
 
-1. Choose **Multichannel confocal**. The lab's local ND2 paths are suggested when
-   the known data folder exists. Paste other paths, one per line, and click Open
+1. Choose **Multichannel confocal**. To suggest ND2 paths, set
+   `LABLENS_DATA_DIR` to your data folder before launch. Paste paths, one per line, and click Open
    files. Windows paths are translated to WSL `/mnt/<drive>/...` paths when needed.
 2. Choose the active file and series/scene, Z, time or position as available.
    Indices start at zero. Native source calibration is displayed; unknown spacing
@@ -34,7 +34,8 @@ of the Windows-backed virtual environment; restart the server after code edits.
    all opened files using a fixed-index or per-file middle-plane policy. Check
    the run's `status.json` for complete, partial or failed file results.
 
-Nuclei use classical watershed by default. StarDist is optional: select it and
+Nuclei use classical watershed by default. To use StarDist, launch with
+`uv run --locked --extra stardist microscopy-benchmark app`. Select it and
 explicitly click Load/download before analysis. No model download occurs during
 ordinary file opening or baseline analysis. Benchmark and legacy inspector modes
 remain available in the source selector.
@@ -42,5 +43,5 @@ remain available in the source selector.
 All prototype outputs are `experimental_unvalidated`. Signal regions are not
 necessarily individual cells; puncta may merge; selected-plane overlap does not
 establish uptake or 3D colocalization. Originals are never modified or included
-in the result ZIP. Public-example import, mentor review and full assay validation
-remain separate tasks.
+in the result ZIP. The [synthetic CPU demo](../README.md#run-the-cpu-demo)
+shows the workflow. Mentor review and full assay validation remain open.

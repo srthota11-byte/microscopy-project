@@ -4,15 +4,15 @@ from __future__ import annotations
 
 import importlib.metadata
 import json
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 import numpy as np
-import tensorflow as tf
-from csbdeep.utils import normalize
 from skimage.segmentation import relabel_sequential
-from stardist.models import StarDist2D
 
 from microscopy_benchmark.config import StarDistConfig
+
+if TYPE_CHECKING:
+    from stardist.models import StarDist2D
 
 STARDIST_MODEL_IDENTIFIER = "2D_versatile_fluo"
 STARDIST_MODEL_URL = (
@@ -25,6 +25,7 @@ _DEVICE_VERIFICATION_COMMAND = (
     "print(tf.config.list_physical_devices('CPU')); "
     "print(tf.config.list_physical_devices('GPU'))\""
 )
+_STARDIST_INSTALL = "Install optional StarDist dependencies with uv sync --locked --extra stardist."
 
 
 def verify_tensorflow_device(
@@ -33,6 +34,11 @@ def verify_tensorflow_device(
     """Verify the requested TensorFlow execution mode and return auditable proof."""
     if requested_mode not in {"cpu", "gpu"}:
         raise ValueError(f"Unsupported execution mode: {requested_mode}")
+
+    try:
+        import tensorflow as tf
+    except ImportError as error:
+        raise RuntimeError(_STARDIST_INSTALL) from error
 
     devices = {
         kind.lower(): [
@@ -65,6 +71,10 @@ def verify_tensorflow_device(
 
 def load_stardist_model() -> StarDist2D:
     """Load only the registered fluorescence-nuclei pretrained model."""
+    try:
+        from stardist.models import StarDist2D
+    except ImportError as error:
+        raise RuntimeError(_STARDIST_INSTALL) from error
     return StarDist2D.from_pretrained(STARDIST_MODEL_IDENTIFIER)
 
 
@@ -80,6 +90,8 @@ def segment_stardist(
     working = source.astype(np.float32, copy=True)
     if not np.isfinite(working).all():
         raise ValueError("StarDist segmentation requires finite intensities")
+
+    from csbdeep.utils import normalize
 
     normalized = normalize(
         working,
