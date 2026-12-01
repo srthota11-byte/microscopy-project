@@ -11,3 +11,30 @@ __pycache__/
 data/
 models/
 results/
+
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+
+# Microscopy acquisitions and generated scientific artifacts
+*.nd2
+*.czi
+*.lif
+*.ome.tif
+*.ome.tiff
+*.tif
+*.tiff
+*.h5
+*.hdf5
+*.ckpt
+*.pt
+*.pth
+*.sqlite
+*.sqlite3
+notebooks/private/
+exports/
+checkpoints/
