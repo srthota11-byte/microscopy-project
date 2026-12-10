@@ -11,9 +11,10 @@ Open http://localhost:8501 on the same PC. The app binds to localhost; this is
 not a remotely deployed service. Disabling file watching avoids repeated scans
 of the Windows-backed virtual environment; restart the server after code edits.
 
-1. Choose **Multichannel confocal**. The lab's local ND2 paths are suggested when
-   the known data folder exists. Paste other paths, one per line, and click Open
-   files. Windows paths are translated to WSL `/mnt/<drive>/...` paths when needed.
+1. Choose **Multichannel confocal**. Paste local paths, one per line, and click
+   **Open files**. To prefill ND2 paths from a folder you choose, set
+   `LABLENS_DATA_DIR` before starting the app. Windows paths are translated to
+   WSL `/mnt/<drive>/...` paths when needed.
 2. Choose the active file and series/scene, Z, time or position as available.
    Indices start at zero. Native source calibration is displayed; unknown spacing
    stays unknown.
