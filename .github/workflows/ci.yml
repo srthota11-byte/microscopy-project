@@ -20,3 +20,9 @@ jobs:
       - run: uv sync --locked
       - run: uv run --locked ruff check .
       - run: uv run --locked pytest -q -rs
+      - name: Run the synthetic demo export
+        run: |
+          uv run --locked python scripts/generate_demo.py "$RUNNER_TEMP/synthetic.ome.tif"
+          uv run --locked microscopy-benchmark analyze-multichannel \
+            "$RUNNER_TEMP/synthetic.ome.tif" --panel configs/panels/demo.json \
+            --plane-policy index --z 2 --output "$RUNNER_TEMP/lablens-demo"

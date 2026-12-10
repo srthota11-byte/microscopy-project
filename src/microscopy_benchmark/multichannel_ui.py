@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import os
 from pathlib import Path
 
 import numpy as np
@@ -291,8 +292,10 @@ def _render_results(result, channels, contrast):
 def render_multichannel():
     st.subheader("Multichannel confocal workspace")
     st.caption("Local files • native 2D measurements • full z-stack viewing")
-    folder = local_path(r"C:\Users\srtho\Downloads\Microscopy Analysis\Microscopy Data")
-    defaults = "\n".join(str(p) for p in sorted(folder.glob("*.nd2"))) if folder.is_dir() else ""
+    data_dir = os.getenv("LABLENS_DATA_DIR")
+    defaults = ""
+    if data_dir:
+        defaults = "\n".join(str(p) for p in sorted(local_path(data_dir).glob("*.nd2")))
     text = st.text_area(
         "Local ND2 or OME-TIFF paths (one file per line)",
         value=defaults,
