@@ -1,0 +1,8 @@
+{
+  "name": "Synthetic CPU demo",
+  "mapping_confirmed": true,
+  "markers": [
+    {"name": "DAPI", "channel": 0, "roles": ["nuclei"]},
+    {"name": "Iba1", "channel": 1, "roles": ["cell_signal"]}
+  ]
+}

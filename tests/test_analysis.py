@@ -1,6 +1,7 @@
 import hashlib
 import json
 
+import click
 import numpy as np
 import pandas as pd
 import pytest
@@ -20,7 +21,7 @@ def test_frozen_cli_requires_explicit_test_authorization():
         "--inclusion", "missing", "--output", "missing",
     ])
     assert result.exit_code == 2
-    assert "authorize-test" in result.output
+    assert "authorize-test" in click.unstyle(result.output)
 
 
 def test_bootstrap_is_image_level_deterministic_and_reports_denominator():

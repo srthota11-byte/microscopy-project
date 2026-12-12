@@ -1,4 +1,4 @@
-# Microscopy Analysis
+# LabLens
 
 A local research app for multichannel confocal fluorescence images of mouse
 brain tissue, with a reproducible benchmark for evaluating segmentation and
@@ -13,7 +13,7 @@ cell-center detection on public reference data.
   AT8, and HCAR2 currently use exploratory signal measurements.
 - An **optional trained-model comparison** that shows DAPI nucleus outlines
   alongside watershed and Iba1 cell centers alongside the original signal
-  overlay. We ran the comparison on nine slices from three local ND2 stacks.
+  overlay. The comparison requires local model checkpoints.
 - A **public-data benchmark** that started with watershed and StarDist on
   BBBC039 and added a Cellpose-SAM comparison on FNC v2 brain fluorescence.
   It records dataset provenance, evaluation settings, and per-image results.
@@ -31,23 +31,27 @@ Lab detection accuracy remains unverified. The Iba1 model estimates centers
 on individual planes. Supervised training for mouse-brain AT8 and HCAR2
 requires images paired with existing reference labels.
 
-## Run locally
+## Run the synthetic demo
 
-From the repository on Linux or Windows Subsystem for Linux (WSL), with
-[uv](https://docs.astral.sh/uv/) installed:
+Install [uv](https://docs.astral.sh/uv/) and use Python 3.11. The locked environment targets x86-64 Linux (including WSL) and Apple-silicon macOS. From the repository root:
 
 ```bash
-uv sync --locked
-uv run streamlit run app.py --server.address 127.0.0.1 --server.port 8501
+uv sync --locked --no-dev
+uv run --locked --no-dev python scripts/generate_demo.py data/demo/synthetic.ome.tif
+uv run --locked --no-dev microscopy-benchmark app
 ```
 
-Open [localhost:8501](http://localhost:8501), choose **Multichannel confocal**,
-and open a local image. Assign channels from the acquisition notes before
-analyzing a plane. The opt-in trained comparison requires the local
-`.venv-cellpose` environment and the two checkpoints recorded in `configs/`.
-The GitHub repository contains code, configurations, tests, and documentation.
-Source images, downloaded datasets, checkpoints, and generated results are
-stored separately.
+Open [LabLens](http://127.0.0.1:8501). In **Multichannel confocal**, paste the generated path and open the file. Assign DAPI to channel 0 and Iba1 to channel 1, choose Z index 2, and analyze the selected plane. The file contains generated shapes and intensities. On a second run, reuse the generated file.
+
+To export a reproducible result bundle without the browser:
+
+```bash
+uv run --locked --no-dev microscopy-benchmark analyze-multichannel \
+  data/demo/synthetic.ome.tif --panel configs/panels/demo.json \
+  --plane-policy index --z 2 --output results/demo-cli
+```
+
+For local acquisitions, assign channels using the acquisition notes. Optionally set `LABLENS_DATA_DIR` to a local folder you choose before launching. The trained comparison needs the local `.venv-cellpose` environment and the checkpoints recorded in `configs/`. Review export bundles for source paths and specimen metadata before sharing. Source images, datasets, checkpoints, and generated results stay outside the repository.
 
 ## Project notes
 
